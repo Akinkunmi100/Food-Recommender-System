@@ -1,0 +1,7 @@
+.container { display: flex; justify-content: center; align-items: center; min-height: 60vh; padding: 2rem; }
+.content { text-align: center; max-width: 400px; }
+.icon { font-size: 3rem; display: block; margin-bottom: 1rem; }
+.content h2 { font-size: 1.4rem; margin-bottom: .5rem; }
+.message { color: var(--text-secondary); font-size: .9rem; margin-bottom: 1.5rem; line-height: 1.5; }
+.retryBtn { padding: .65rem 2rem; border-radius: 10px; background: var(--gradient-primary); border: none; color: #fff; cursor: pointer; font-size: .9rem; font-weight: 600; }
+.retryBtn:hover { opacity: .9; }

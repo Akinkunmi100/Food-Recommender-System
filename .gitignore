@@ -1,0 +1,48 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+.venv/
+venv/
+venv*/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js / Expo
+node_modules/
+.next/
+.swc/
+.expo/
+dist/
+out/
+build/
+coverage/
+*.tsbuildinfo
+expo-env.d.ts
+
+# Generated native projects
+ios/
+android/
+
+# Editors and operating systems
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs and local credentials
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks

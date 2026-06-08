@@ -1,0 +1,37 @@
+.container { min-height: 100vh; }
+.main { max-width: 900px; margin: 0 auto; padding: 2rem 1.5rem; }
+.loading, .loginPrompt { text-align: center; padding: 6rem 2rem; }
+.loginPrompt h2 { margin-bottom: .5rem; }
+.loginPrompt p { color: var(--text-secondary); margin-bottom: 1.5rem; }
+.profileHeader { display: flex; gap: 1.5rem; align-items: center; margin-bottom: 2rem; }
+.avatar { width: 72px; height: 72px; border-radius: 50%; background: var(--gradient-primary); display: flex; align-items: center; justify-content: center; font-size: 1.8rem; font-weight: 800; color: #fff; flex-shrink: 0; }
+.profileHeader h1 { font-size: 1.6rem; margin-bottom: .25rem; }
+.email { color: var(--text-secondary); font-size: .85rem; margin-bottom: .5rem; }
+.badges { display: flex; gap: .5rem; flex-wrap: wrap; }
+.premiumBadge, .gradientBadge, .goalBadge { font-size: .7rem; padding: 3px 10px; border-radius: 12px; text-transform: capitalize; }
+.premiumBadge { background: rgba(255, 183, 3, .15); color: var(--accent); }
+.gradientBadge { background: rgba(232, 93, 4, .12); color: var(--primary); }
+.goalBadge { background: rgba(45, 106, 79, .12); color: var(--secondary); }
+.statsGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem; }
+.varietyCard, .reportCard { background: var(--card-bg); border: 1px solid var(--glass-border); border-radius: 16px; padding: 1.5rem; }
+.varietyCard h3, .reportCard h3 { font-size: 1rem; margin-bottom: 1rem; }
+.history { margin-top: 1rem; }
+.history h4 { font-size: .8rem; color: var(--text-muted); margin-bottom: .5rem; }
+.historyBars { display: flex; gap: .5rem; align-items: flex-end; height: 80px; }
+.historyBar { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.bar { width: 100%; min-height: 4px; background: var(--gradient-primary); border-radius: 4px; transition: height .3s; }
+.barLabel { font-size: .6rem; color: var(--text-muted); }
+.reportStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .75rem; margin-bottom: 1rem; }
+.rStat { text-align: center; }
+.rNum { display: block; font-size: 1.5rem; font-weight: 800; background: var(--gradient-primary); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.rStat span:last-child { font-size: .7rem; color: var(--text-muted); text-transform: uppercase; }
+.reportSummary { font-size: .85rem; color: var(--text-secondary); line-height: 1.5; }
+.noData { color: var(--text-muted); font-size: .85rem; text-align: center; padding: 2rem; }
+.alertSection { margin-bottom: 2rem; }
+.alertSection h3 { margin-bottom: 1rem; }
+.alertGrid { display: flex; flex-direction: column; gap: .75rem; }
+.alertCard { display: flex; gap: .75rem; align-items: flex-start; background: rgba(239, 68, 68, .06); border: 1px solid rgba(239, 68, 68, .15); border-radius: 10px; padding: .75rem 1rem; }
+.alertIcon { font-size: 1.2rem; flex-shrink: 0; }
+.alertCard p { font-size: .85rem; color: var(--text-secondary); line-height: 1.4; }
+.joined { text-align: center; font-size: .8rem; color: var(--text-muted); padding: 2rem; }
+@media (max-width: 600px) { .statsGrid { grid-template-columns: 1fr; } .profileHeader { flex-direction: column; text-align: center; } .badges { justify-content: center; } }

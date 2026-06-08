@@ -1,0 +1,27 @@
+"""Seed data: Nigerian-International equivalence pairings."""
+
+EQUIVALENCE_DATA = [
+    {"nigerian_dish": "Jollof Rice", "international_dish_name": "Spanish Paella", "international_cuisine": "Spanish", "similarity_basis": "Both are one-pot spiced rice dishes with tomato base and protein", "confidence": "strong", "nutritional_comparison": {"nigerian_cal": 450, "intl_cal": 420, "nigerian_protein": 12, "intl_protein": 18}},
+    {"nigerian_dish": "Jollof Rice", "international_dish_name": "Biryani", "international_cuisine": "Indian", "similarity_basis": "Heavily spiced celebratory rice dish cooked with layered flavors", "confidence": "moderate"},
+    {"nigerian_dish": "Efo Riro", "international_dish_name": "Italian Minestrone", "international_cuisine": "Italian", "similarity_basis": "Rich, heavily spiced vegetable stew", "confidence": "moderate"},
+    {"nigerian_dish": "Efo Riro", "international_dish_name": "Indian Saag", "international_cuisine": "Indian", "similarity_basis": "Leafy green cooked in oil with spices", "confidence": "moderate"},
+    {"nigerian_dish": "Moi Moi", "international_dish_name": "Tamales", "international_cuisine": "Mexican", "similarity_basis": "Steamed legume-based wrapped dish", "confidence": "strong"},
+    {"nigerian_dish": "Suya", "international_dish_name": "Turkish Kebab", "international_cuisine": "Turkish", "similarity_basis": "Spiced grilled meat on skewers", "confidence": "strong"},
+    {"nigerian_dish": "Suya", "international_dish_name": "Brazilian Churrasco", "international_cuisine": "Brazilian", "similarity_basis": "Barbecued seasoned meat with cultural significance", "confidence": "strong"},
+    {"nigerian_dish": "Akara", "international_dish_name": "Falafel", "international_cuisine": "Middle Eastern", "similarity_basis": "Deep-fried legume fritters — both use bean/chickpea base", "confidence": "strong", "nutritional_comparison": {"nigerian_cal": 305, "intl_cal": 333, "nigerian_iron": 3.9, "intl_iron": 3.4}},
+    {"nigerian_dish": "Pap (Ogi)", "international_dish_name": "Italian Polenta", "international_cuisine": "Italian", "similarity_basis": "Fermented grain-based breakfast porridge", "confidence": "moderate"},
+    {"nigerian_dish": "Egusi Soup", "international_dish_name": "Thai Peanut Curry", "international_cuisine": "Thai", "similarity_basis": "Thick, nutty seed-based stew with leafy greens", "confidence": "moderate"},
+    {"nigerian_dish": "Pepper Soup", "international_dish_name": "Tom Yum", "international_cuisine": "Thai", "similarity_basis": "Spicy aromatic broth with medicinal undertones", "confidence": "strong"},
+    {"nigerian_dish": "Pepper Soup", "international_dish_name": "Bouillabaisse", "international_cuisine": "French", "similarity_basis": "Rich seafood/meat broth with complex spice profile", "confidence": "moderate"},
+    {"nigerian_dish": "Pounded Yam", "international_dish_name": "Ugali", "international_cuisine": "East African", "similarity_basis": "Starchy base eaten with soup — the swallow function", "confidence": "strong"},
+    {"nigerian_dish": "Boli (Roasted Plantain)", "international_dish_name": "Tostones", "international_cuisine": "Caribbean", "similarity_basis": "Roasted/grilled plantain street food", "confidence": "strong"},
+    {"nigerian_dish": "Nkwobi", "international_dish_name": "Beef Bourguignon", "international_cuisine": "French", "similarity_basis": "Slow-cooked spiced meat in rich sauce", "confidence": "moderate"},
+    {"nigerian_dish": "Kilishi", "international_dish_name": "Beef Jerky", "international_cuisine": "American", "similarity_basis": "Dried, spiced preserved meat", "confidence": "strong"},
+    {"nigerian_dish": "Kilishi", "international_dish_name": "Biltong", "international_cuisine": "South African", "similarity_basis": "Dried spiced meat preserved for storage", "confidence": "strong"},
+    {"nigerian_dish": "Chin Chin", "international_dish_name": "Beignets", "international_cuisine": "French", "similarity_basis": "Fried sweet dough snack", "confidence": "strong"},
+    {"nigerian_dish": "Puff Puff", "international_dish_name": "Loukoumades", "international_cuisine": "Greek", "similarity_basis": "Round fried dough balls, often sweetened", "confidence": "strong"},
+    {"nigerian_dish": "Asun", "international_dish_name": "Chicharrón", "international_cuisine": "Latin American", "similarity_basis": "Spicy grilled/fried peppered meat", "confidence": "moderate"},
+    {"nigerian_dish": "Zobo (Hibiscus Drink)", "international_dish_name": "Agua de Jamaica", "international_cuisine": "Mexican", "similarity_basis": "Hibiscus flower-based refreshing drink", "confidence": "strong"},
+    {"nigerian_dish": "Masa", "international_dish_name": "Pancakes", "international_cuisine": "American", "similarity_basis": "Fermented grain flatcake cooked on griddle", "confidence": "moderate"},
+    {"nigerian_dish": "Tuwo Shinkafa", "international_dish_name": "Onigiri", "international_cuisine": "Japanese", "similarity_basis": "Molded starchy rice base", "confidence": "moderate"},
+]
