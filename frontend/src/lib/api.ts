@@ -11,22 +11,36 @@ interface FetchOptions extends RequestInit {
 async function apiFetch<T>(endpoint: string, options: FetchOptions = {}): Promise<T> {
   const { token, ...fetchOptions } = options;
 
-  const headers: HeadersInit = {
-    "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...((options.headers as Record<string, string>) || {}),
-  };
+  const headers = new Headers(options.headers);
+  if (options.body && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+  if (token) headers.set("Authorization", `Bearer ${token}`);
 
-  const res = await fetch(`${API_BASE}${endpoint}`, {
-    ...fetchOptions,
-    headers,
-  });
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${endpoint}`, {
+      ...fetchOptions,
+      headers,
+      signal: options.signal || controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new Error("Request timed out");
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ detail: "Request failed" }));
     throw new Error(error.detail || `API error: ${res.status}`);
   }
 
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
@@ -40,7 +54,7 @@ export async function register(email: string, password: string, fullName?: strin
 }
 
 export async function login(email: string, password: string) {
-  return apiFetch<{ access_token: string; token_type: string }>("/users/login", {
+  return apiFetch<{ access_token: string; refresh_token?: string; token_type: string }>("/users/login", {
     method: "POST",
     body: JSON.stringify({ email, password }),
   });
@@ -91,6 +105,50 @@ export async function matchKitchen(token: string, ingredients: string[]) {
   });
 }
 
+export async function getPantry(token: string) {
+  return apiFetch<PantryItem[]>("/productivity/pantry", { token });
+}
+
+export async function addPantryItem(token: string, name: string) {
+  return apiFetch<PantryItem>("/productivity/pantry", {
+    method: "POST",
+    token,
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function deletePantryItem(token: string, id: string) {
+  return apiFetch<void>(`/productivity/pantry/${id}`, { method: "DELETE", token });
+}
+
+export interface PantryItem {
+  id: string;
+  name: string;
+  quantity?: number;
+  unit?: string;
+  expires_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export async function buildShoppingList(token: string, dishIds: string[]) {
+  return apiFetch<ShoppingList>("/productivity/shopping-list", {
+    method: "POST",
+    token,
+    body: JSON.stringify({ dish_ids: dishIds, exclude_pantry: true }),
+  });
+}
+
+export interface ShoppingList {
+  items: {
+    name: string;
+    quantity_grams?: number;
+    used_in: string[];
+    required: boolean;
+  }[];
+  excluded_pantry_items: string[];
+}
+
 // ─── Variety Score ───────────────────────────────────────
 
 export async function getVarietyScore(token: string) {
@@ -107,6 +165,22 @@ export async function logInteraction(token: string, data: MealInteraction) {
   });
 }
 
+export async function getFavorites(token: string) {
+  return apiFetch<Dish[]>("/productivity/favorites", { token });
+}
+
+export async function getNutritionSummary(token: string, days = 7) {
+  return apiFetch<NutritionSummary>(`/productivity/nutrition-summary?days=${days}`, { token });
+}
+
+export interface NutritionSummary {
+  period_days: number;
+  meals_logged: number;
+  totals: Record<string, number>;
+  daily_average: Record<string, number>;
+  daily_calorie_target?: number;
+}
+
 // ─── Types ──────────────────────────────────────────────
 
 export interface UserProfile {
@@ -116,6 +190,9 @@ export interface UserProfile {
   health_goal?: string;
   novelty_gradient: string;
   is_premium: boolean;
+  is_admin: boolean;
+  subscription_plan: string;
+  subscription_status: string;
   created_at: string;
 }
 
@@ -209,6 +286,22 @@ export async function getMealPlan(token: string, days = 7) {
   return apiFetch<MealPlanData>(`/meal-plan?days=${days}`, { token });
 }
 
+export async function saveMealPlan(token: string, name: string, plan: MealPlanData) {
+  return apiFetch<SavedMealPlan>("/productivity/meal-plans", {
+    method: "POST",
+    token,
+    body: JSON.stringify({ name, plan }),
+  });
+}
+
+export interface SavedMealPlan {
+  id: string;
+  name: string;
+  plan: MealPlanData;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface MealPlanData {
   plan: MealPlanItem[];
   variety_metrics: {
@@ -267,6 +360,24 @@ export interface Store {
   type: string;
   area?: string;
   url?: string;
+}
+
+// Equivalence Explorer
+
+export async function getEquivalences(cuisine?: string) {
+  const query = cuisine ? `?cuisine=${encodeURIComponent(cuisine)}` : "";
+  return apiFetch<Equivalence[]>(`/equivalences/${query}`);
+}
+
+export interface Equivalence {
+  id: string;
+  nigerian_dish_id: string;
+  nigerian_dish_name: string;
+  international_dish_name: string;
+  international_cuisine: string;
+  similarity_basis: string;
+  nutritional_comparison?: Record<string, unknown>;
+  confidence: string;
 }
 
 // ─── Feedback ───────────────────────────────────────────
@@ -348,7 +459,7 @@ export interface ParsedIngredients {
 // ─── Community ──────────────────────────────────────────
 
 export async function submitRecipe(token: string, recipe: CommunityRecipe) {
-  return apiFetch<{ submission_id: string; status: string; message: string }>("/community/community/submit", {
+  return apiFetch<{ submission_id: string; status: string; message: string }>("/community/submit", {
     method: "POST",
     token,
     body: JSON.stringify(recipe),

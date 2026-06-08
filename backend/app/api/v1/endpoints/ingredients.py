@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, or_
 
 from app.core.database import get_db
+from app.core.deps import get_current_admin
 from app.models.ingredient import Ingredient
+from app.models.user import User
 from app.schemas.schemas import IngredientResponse, IngredientCreate
 
 router = APIRouter()
@@ -53,6 +55,7 @@ async def get_ingredient(ingredient_id: UUID, db: AsyncSession = Depends(get_db)
 @router.post("/", response_model=IngredientResponse, status_code=201)
 async def create_ingredient(
     ingredient_in: IngredientCreate,
+    admin: User = Depends(get_current_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new ingredient entry."""

@@ -11,15 +11,16 @@ Community:
 """
 
 import os
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List, Optional
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.dish import Dish
 from app.models.enums import TrendStatus
+from app.models.community import CommunityRecipeSubmission
 
 
 # ─── Trend Pipeline ─────────────────────────────────────
@@ -34,8 +35,7 @@ async def fetch_google_trends(keywords: List[str]) -> Dict[str, float]:
 
     serp_key = os.getenv("SERPAPI_KEY", "")
     if not serp_key:
-        # Fallback: return neutral scores
-        return {kw: 0.5 for kw in keywords}
+        return {}
 
     scores = {}
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -98,7 +98,9 @@ async def update_dish_trends(db: AsyncSession) -> Dict:
 
     updated = 0
     for dish in dishes:
-        new_score = trends.get(dish.name_english, 0.5)
+        if dish.name_english not in trends:
+            continue
+        new_score = trends[dish.name_english]
         old_score = dish.trend_score or 0.5
         new_status = classify_trend_status(new_score, old_score)
 
@@ -123,34 +125,44 @@ class RecipeSubmissionStatus:
     REJECTED = "rejected"
 
 
-# In-memory queue (replace with DB table in production)
-_submission_queue: List[Dict] = []
-
-
 async def submit_community_recipe(
+    db: AsyncSession,
     submitter_id: UUID,
     recipe: Dict,
 ) -> Dict:
     """Submit a recipe for community review."""
-    submission = {
-        "id": str(len(_submission_queue) + 1),
-        "submitter_id": str(submitter_id),
-        "status": RecipeSubmissionStatus.PENDING,
-        "submitted_at": datetime.utcnow().isoformat(),
-        "recipe": recipe,
-        "review_notes": None,
-    }
-    _submission_queue.append(submission)
+    submission = CommunityRecipeSubmission(
+        submitter_id=submitter_id,
+        status=RecipeSubmissionStatus.PENDING,
+        recipe=recipe,
+    )
+    db.add(submission)
+    await db.flush()
     return {
-        "submission_id": submission["id"],
+        "submission_id": str(submission.id),
         "status": "pending",
         "message": "Thank you! Your recipe is under review.",
     }
 
 
-async def get_pending_submissions() -> List[Dict]:
+async def get_pending_submissions(db: AsyncSession) -> List[Dict]:
     """Get all pending recipe submissions (admin only)."""
-    return [s for s in _submission_queue if s["status"] == RecipeSubmissionStatus.PENDING]
+    result = await db.execute(
+        select(CommunityRecipeSubmission)
+        .where(CommunityRecipeSubmission.status == RecipeSubmissionStatus.PENDING)
+        .order_by(CommunityRecipeSubmission.submitted_at)
+    )
+    return [
+        {
+            "id": str(submission.id),
+            "submitter_id": str(submission.submitter_id),
+            "status": submission.status,
+            "submitted_at": submission.submitted_at.isoformat(),
+            "recipe": submission.recipe,
+            "review_notes": submission.review_notes,
+        }
+        for submission in result.scalars().all()
+    ]
 
 
 async def review_submission(
@@ -158,34 +170,53 @@ async def review_submission(
     action: str,  # "approve" or "reject"
     notes: str = "",
     db: Optional[AsyncSession] = None,
+    reviewer_id: Optional[UUID] = None,
 ) -> Dict:
     """Approve or reject a community recipe submission."""
-    for sub in _submission_queue:
-        if sub["id"] == submission_id:
-            if action == "approve":
-                sub["status"] = RecipeSubmissionStatus.APPROVED
-                sub["review_notes"] = notes
+    if db is None:
+        return {"error": "Database session is required"}
+    if action not in {"approve", "reject"}:
+        return {"error": "Action must be approve or reject"}
+    try:
+        parsed_id = UUID(submission_id)
+    except ValueError:
+        return {"error": "Submission not found"}
+    result = await db.execute(
+        select(CommunityRecipeSubmission).where(CommunityRecipeSubmission.id == parsed_id)
+    )
+    submission = result.scalar_one_or_none()
+    if not submission:
+        return {"error": "Submission not found"}
+    if submission.status != RecipeSubmissionStatus.PENDING:
+        return {"error": "Submission has already been reviewed"}
 
-                # Create dish in DB if approved
-                if db:
-                    recipe = sub["recipe"]
-                    new_dish = Dish(
-                        name_english=recipe.get("name_english", ""),
-                        region=recipe.get("region", "yoruba"),
-                        meal_timings=recipe.get("meal_timings", ["lunch"]),
-                        cooking_methods=recipe.get("cooking_methods", []),
-                        base_category=recipe.get("base_category", "soup"),
-                        difficulty=recipe.get("difficulty", "medium"),
-                        description=recipe.get("description", ""),
-                        is_nutritionist_verified=False,
-                    )
-                    db.add(new_dish)
-                    await db.flush()
+    submission.status = (
+        RecipeSubmissionStatus.APPROVED
+        if action == "approve"
+        else RecipeSubmissionStatus.REJECTED
+    )
+    submission.review_notes = notes
+    submission.reviewer_id = reviewer_id
+    submission.reviewed_at = datetime.utcnow()
 
-                return {"status": "approved", "message": "Recipe approved and added!"}
-            else:
-                sub["status"] = RecipeSubmissionStatus.REJECTED
-                sub["review_notes"] = notes
-                return {"status": "rejected", "message": "Recipe rejected."}
-
-    return {"error": "Submission not found"}
+    if action == "approve":
+        recipe = submission.recipe
+        instructions = [
+            {"step": index, "text": text}
+            for index, text in enumerate(recipe.get("instructions", []), start=1)
+        ]
+        db.add(Dish(
+            name_english=recipe.get("name_english", ""),
+            region=recipe.get("region", "yoruba"),
+            meal_timings=recipe.get("meal_timings", ["lunch"]),
+            cooking_methods=recipe.get("cooking_methods", []),
+            base_category=recipe.get("base_category", "soup"),
+            difficulty=recipe.get("difficulty", "medium"),
+            description=recipe.get("description", ""),
+            instructions=instructions,
+            is_nutritionist_verified=False,
+            is_verified=False,
+        ))
+        await db.flush()
+        return {"status": "approved", "message": "Recipe approved and added!"}
+    return {"status": "rejected", "message": "Recipe rejected."}

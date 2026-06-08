@@ -20,7 +20,7 @@ class Ingredient(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     canonical_name = Column(String(255), nullable=False, unique=True, index=True)
-    synonyms = Column(ARRAY(String), nullable=False, default=[])
+    synonyms = Column(ARRAY(String), nullable=False, default=list)
     yoruba_name = Column(String(255), nullable=True)
     igbo_name = Column(String(255), nullable=True)
     hausa_name = Column(String(255), nullable=True)
@@ -48,7 +48,7 @@ class DishIngredient(Base):
     ingredient_id = Column(UUID(as_uuid=True), ForeignKey("ingredients.id", ondelete="CASCADE"), nullable=False)
     quantity_grams = Column(Float, nullable=True)
     is_required = Column(Boolean, default=True)
-    substitute_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True, default=[])
+    substitute_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True, default=list)
     substitution_notes = Column(Text, nullable=True)
 
     # Relationships

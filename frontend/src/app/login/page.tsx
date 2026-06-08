@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { login, register } from "@/lib/api";
+import { setAuthTokens } from "@/lib/auth";
 import styles from "./page.module.css";
 
 export default function LoginPage() {
@@ -22,12 +23,12 @@ export default function LoginPage() {
     try {
       if (isLogin) {
         const res = await login(email, password);
-        localStorage.setItem("token", res.access_token);
+        setAuthTokens(res.access_token, res.refresh_token);
         router.push("/dashboard");
       } else {
         await register(email, password, fullName);
         const res = await login(email, password);
-        localStorage.setItem("token", res.access_token);
+        setAuthTokens(res.access_token, res.refresh_token);
         router.push("/onboarding");
       }
     } catch (err: unknown) {
@@ -88,7 +89,8 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
+              minLength={8}
+              maxLength={72}
             />
           </div>
 

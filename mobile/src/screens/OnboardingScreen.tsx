@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
 import { completeOnboarding, type OnboardingData } from '../api';
 
-const GOALS = ['weight_loss', 'weight_gain', 'maintain', 'explore'];
+const GOALS = ['eat_healthier', 'lose_weight', 'manage_condition', 'gain_muscle', 'explore'];
 const RESTRICTIONS = ['none', 'vegan', 'vegetarian', 'gluten_free', 'dairy_free', 'nut_free'];
 
 export default function OnboardingScreen({ onComplete }: { onComplete: () => void }) {
@@ -24,10 +24,10 @@ export default function OnboardingScreen({ onComplete }: { onComplete: () => voi
     try {
       const data: OnboardingData = {
         health_goal: goal,
-        dietary_restrictions: diet === ['none'] ? [] : diet,
+        dietary_restrictions: diet.includes('none') ? [] : diet,
         preferred_regions: [],
         medical_conditions: [],
-        novelty_gradient: 'curious_cook',
+        novelty_gradient: 'balanced',
       };
       await completeOnboarding(data);
       onComplete();

@@ -7,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.core.database import get_db
+from app.core.deps import get_current_admin
 from app.models.dish import Dish
-from app.models.enums import Region, MealTiming, TrendStatus
+from app.models.user import User
+from app.models.enums import Region, TrendStatus
 from app.schemas.schemas import DishResponse, DishDetail, DishCreate
 
 router = APIRouter()
@@ -83,7 +85,11 @@ async def get_dish(dish_id: UUID, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/", response_model=DishResponse, status_code=201)
-async def create_dish(dish_in: DishCreate, db: AsyncSession = Depends(get_db)):
+async def create_dish(
+    dish_in: DishCreate,
+    admin: User = Depends(get_current_admin),
+    db: AsyncSession = Depends(get_db),
+):
     """Create a new dish entry."""
     dish = Dish(**dish_in.model_dump())
     db.add(dish)

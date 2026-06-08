@@ -80,10 +80,16 @@ async def cache_delete_pattern(pattern: str) -> int:
         r = await get_redis()
         if r is None:
             return 0
-        keys = await r.keys(pattern)
-        if keys:
-            return await r.delete(*keys)
-        return 0
+        deleted = 0
+        batch = []
+        async for key in r.scan_iter(match=pattern, count=100):
+            batch.append(key)
+            if len(batch) >= 100:
+                deleted += await r.delete(*batch)
+                batch = []
+        if batch:
+            deleted += await r.delete(*batch)
+        return deleted
     except Exception as e:
         logger.debug("Cache delete pattern failed for '%s': %s", pattern, e)
         return 0

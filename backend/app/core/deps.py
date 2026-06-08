@@ -9,6 +9,8 @@ from sqlalchemy import select
 from app.core.database import get_db
 from app.models.user import User
 from app.services.auth_service import decode_access_token
+from app.core.config import settings
+from app.services.cache_service import cache_get
 
 security = HTTPBearer(auto_error=False)
 
@@ -30,6 +32,11 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",
         )
+    if await cache_get(f"revoked-token:{payload.get('jti', '')}"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
+        )
 
     user_id = payload.get("sub")
     if not user_id:
@@ -44,6 +51,26 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
+        )
+    return user
+
+
+async def get_current_admin(user: User = Depends(get_current_user)) -> User:
+    """Require an administrator account."""
+    if not user.is_admin and user.email.lower() not in settings.admin_emails:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required",
+        )
+    return user
+
+
+async def get_current_premium_user(user: User = Depends(get_current_user)) -> User:
+    """Require an active paid subscription."""
+    if not user.is_premium or user.subscription_status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="An active premium subscription is required",
         )
     return user
 

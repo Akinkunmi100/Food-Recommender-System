@@ -10,6 +10,7 @@ import Navbar from "@/components/Navbar";
 import VarietyRing from "@/components/VarietyRing";
 import DishCard from "@/components/DishCard";
 import styles from "./page.module.css";
+import { getAuthToken } from "@/lib/auth";
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -20,7 +21,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
+    const token = getAuthToken();
     if (!token) { router.push("/login"); return; }
 
     async function load() {
@@ -44,7 +45,7 @@ export default function DashboardPage() {
 
   const filterByMeal = async (slot: string | null) => {
     setActiveMeal(slot);
-    const token = localStorage.getItem("token");
+    const token = getAuthToken();
     if (!token) return;
     try {
       const recs = await getRecommendations(token, slot || undefined, 6);

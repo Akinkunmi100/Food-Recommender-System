@@ -1,4 +1,5 @@
 import styles from "./Footer.module.css";
+import Link from "next/link";
 
 export default function Footer() {
   return (
@@ -17,22 +18,23 @@ export default function Footer() {
         <div className={styles.links}>
           <div className={styles.column}>
             <h4>Product</h4>
-            <a href="/#explore">Explore Dishes</a>
-            <a href="/kitchen">My Kitchen</a>
-            <a href="/trending">Trending</a>
+            <Link href="/#explore">Explore Dishes</Link>
+            <Link href="/kitchen">My Kitchen</Link>
+            <Link href="/meal-plan">Meal Planner</Link>
+            <Link href="/equivalences">Equivalences</Link>
           </div>
           <div className={styles.column}>
             <h4>Regions</h4>
-            <a href="/#explore">Yoruba</a>
-            <a href="/#explore">Igbo</a>
-            <a href="/#explore">Hausa-Fulani</a>
-            <a href="/#explore">Efik/Delta</a>
+            <Link href="/#explore">Yoruba</Link>
+            <Link href="/#explore">Igbo</Link>
+            <Link href="/#explore">Hausa-Fulani</Link>
+            <Link href="/#explore">Efik/Delta</Link>
           </div>
           <div className={styles.column}>
             <h4>Company</h4>
-            <a href="/about">About</a>
-            <a href="/contact">Contact</a>
-            <a href="/privacy">Privacy</a>
+            <Link href="/">About</Link>
+            <Link href="/">Contact</Link>
+            <Link href="/">Privacy</Link>
           </div>
         </div>
 

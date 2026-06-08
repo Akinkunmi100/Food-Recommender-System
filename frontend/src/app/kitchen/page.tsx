@@ -1,11 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { matchKitchen, type Recommendation } from "@/lib/api";
+import {
+  addPantryItem, deletePantryItem, getPantry, matchKitchen,
+  type PantryItem, type Recommendation,
+} from "@/lib/api";
 import Navbar from "@/components/Navbar";
 import DishCard from "@/components/DishCard";
 import styles from "./page.module.css";
+import { getAuthToken } from "@/lib/auth";
 
 const QUICK_ADD = [
   "tomato", "onion", "palm oil", "rice", "garri", "yam",
@@ -20,17 +24,46 @@ export default function KitchenPage() {
   const [results, setResults] = useState<Recommendation[]>([]);
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
+  const [pantry, setPantry] = useState<Record<string, PantryItem>>({});
 
-  const addIngredient = (name: string) => {
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) return;
+    getPantry(token).then(items => {
+      setIngredients(items.map(item => item.name));
+      setPantry(Object.fromEntries(items.map(item => [item.name, item])));
+    }).catch(() => undefined);
+  }, []);
+
+  const addIngredient = async (name: string) => {
     const normalized = name.trim().toLowerCase();
     if (normalized && !ingredients.includes(normalized)) {
       setIngredients([...ingredients, normalized]);
+      const token = getAuthToken();
+      if (token) {
+        try {
+          const saved = await addPantryItem(token, normalized);
+          setPantry(current => ({ ...current, [normalized]: saved }));
+        } catch {
+          // The matcher remains usable if pantry persistence is unavailable.
+        }
+      }
     }
     setInput("");
   };
 
-  const removeIngredient = (name: string) => {
+  const removeIngredient = async (name: string) => {
     setIngredients(ingredients.filter((i) => i !== name));
+    const token = getAuthToken();
+    const saved = pantry[name];
+    if (token && saved) {
+      await deletePantryItem(token, saved.id).catch(() => undefined);
+      setPantry(current => {
+        const next = { ...current };
+        delete next[name];
+        return next;
+      });
+    }
   };
 
   const handleSearch = async () => {
@@ -38,7 +71,7 @@ export default function KitchenPage() {
     setLoading(true);
     setSearched(true);
 
-    const token = localStorage.getItem("token");
+    const token = getAuthToken();
     if (!token) { router.push("/login"); return; }
 
     try {
@@ -58,7 +91,7 @@ export default function KitchenPage() {
           <div className={styles.header}>
             <h1 className={styles.title}>🍳 What&apos;s In My Kitchen?</h1>
             <p className={styles.subtitle}>
-              Tell us what ingredients you have, and we&apos;ll find the best dishes you can make
+              Your ingredients are saved here, then matched against dishes you can make
             </p>
           </div>
 
@@ -71,9 +104,9 @@ export default function KitchenPage() {
                 placeholder="Type an ingredient and press Enter..."
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Enter") addIngredient(input); }}
+                onKeyDown={(e) => { if (e.key === "Enter") void addIngredient(input); }}
               />
-              <button className="btn btn-primary" onClick={() => addIngredient(input)}>
+              <button className="btn btn-primary" onClick={() => void addIngredient(input)}>
                 Add
               </button>
             </div>
@@ -86,7 +119,7 @@ export default function KitchenPage() {
                   <button
                     key={item}
                     className="tag"
-                    onClick={() => addIngredient(item)}
+                    onClick={() => void addIngredient(item)}
                   >
                     + {item}
                   </button>
@@ -105,7 +138,7 @@ export default function KitchenPage() {
                     <button
                       key={ing}
                       className={`tag tag-active ${styles.selectedTag}`}
-                      onClick={() => removeIngredient(ing)}
+                      onClick={() => void removeIngredient(ing)}
                     >
                       {ing} ×
                     </button>

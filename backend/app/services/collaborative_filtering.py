@@ -14,11 +14,10 @@ from collections import defaultdict
 from typing import Dict, List, Set, Tuple
 from uuid import UUID
 
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.meal_history import MealHistory
-from app.models.dish import Dish
 from app.models.enums import InteractionType
 
 

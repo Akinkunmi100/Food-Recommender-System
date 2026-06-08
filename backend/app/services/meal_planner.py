@@ -9,18 +9,18 @@ Rules:
 """
 
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Set
 from uuid import UUID
-import random
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.dish import Dish
 from app.models.user import User
 from app.models.meal_history import MealHistory
 from app.models.enums import InteractionType
-from app.services.recommendation_engine import apply_medical_filters
+from app.services.recommendation_engine import apply_user_safety_filters
 
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -43,9 +43,10 @@ async def generate_meal_plan(
     }
     """
     # Fetch eligible dishes
-    query = select(Dish)
-    if user.medical_conditions:
-        query = apply_medical_filters(query, user.medical_conditions)
+    query = apply_user_safety_filters(
+        select(Dish).options(selectinload(Dish.dish_ingredients)),
+        user,
+    )
     result = await db.execute(query)
     all_dishes = list(result.scalars().all())
 
@@ -77,26 +78,27 @@ async def generate_meal_plan(
     # Build plan with diversity enforcement
     plan: List[Dict] = []
     used_dish_ids: Set[UUID] = set()
-    used_categories_today: Set[str] = set()
-    prev_day_dishes: Set[UUID] = set()
+    prev_day_ingredients: Set[UUID] = set()
     regions_covered: Set[str] = set()
     warnings: List[str] = []
+    daily_calories: Dict[str, int] = {}
 
     for day_idx in range(min(days, 7)):
         day_name = DAYS[day_idx]
         day_categories: Set[str] = set()
+        day_ingredients: Set[UUID] = set()
+        daily_calories[day_name] = 0
 
         for slot in MEAL_SLOTS:
-            candidates = dishes_by_slot[slot].copy()
+            candidates = [
+                dish for dish in dishes_by_slot[slot]
+                if dish.id not in used_dish_ids
+            ]
 
             # Score candidates by diversity
             scored = []
             for dish in candidates:
                 score = 1.0
-
-                # Penalty: already used this week
-                if dish.id in used_dish_ids:
-                    score -= 0.5
 
                 # Penalty: same category today
                 cat = dish.base_category.value if dish.base_category else ""
@@ -112,9 +114,18 @@ async def generate_meal_plan(
                 if region not in regions_covered:
                     score += 0.2
 
-                # Penalty: same dish as yesterday
-                if dish.id in prev_day_dishes:
-                    score -= 0.4
+                ingredient_ids = {
+                    mapping.ingredient_id
+                    for mapping in dish.dish_ingredients
+                    if mapping.is_required
+                }
+                if ingredient_ids & prev_day_ingredients:
+                    score -= 0.35
+
+                if user.max_prep_time_minutes:
+                    total_time = (dish.prep_time_minutes or 0) + (dish.cook_time_minutes or 0)
+                    if total_time and total_time > user.max_prep_time_minutes:
+                        score -= 0.25
 
                 # Calorie check
                 if user.daily_calorie_target and dish.calories_per_serving:
@@ -122,13 +133,12 @@ async def generate_meal_plan(
                     if dish.calories_per_serving <= per_meal * 1.3:
                         score += 0.1
 
-                scored.append((dish, score))
+                scored.append((dish, score, ingredient_ids))
 
-            # Sort by score + randomization for variety
-            scored.sort(key=lambda x: x[1] + random.uniform(0, 0.15), reverse=True)
+            scored.sort(key=lambda item: (-item[1], item[0].name_english))
 
             if scored:
-                selected_dish = scored[0][0]
+                selected_dish, _, selected_ingredients = scored[0]
                 cat = selected_dish.base_category.value if selected_dish.base_category else ""
                 region = selected_dish.region.value if selected_dish.region else ""
 
@@ -146,11 +156,20 @@ async def generate_meal_plan(
 
                 used_dish_ids.add(selected_dish.id)
                 day_categories.add(cat)
+                day_ingredients.update(selected_ingredients)
                 regions_covered.add(region)
+                daily_calories[day_name] += selected_dish.calories_per_serving or 0
+            else:
+                warnings.append(f"No unused eligible dish available for {day_name} {slot}.")
 
-        prev_day_dishes = {
-            p["dish_id"] for p in plan if p["day"] == day_name
-        }
+        prev_day_ingredients = day_ingredients
+        if user.daily_calorie_target and daily_calories[day_name]:
+            target = user.daily_calorie_target
+            if not target * 0.75 <= daily_calories[day_name] <= target * 1.25:
+                warnings.append(
+                    f"{day_name} totals {daily_calories[day_name]} calories, "
+                    f"outside the target range around {target}."
+                )
 
     # Metrics
     unique_dishes = len({p["dish_id"] for p in plan})
@@ -170,6 +189,7 @@ async def generate_meal_plan(
             "new_discoveries": new_dishes,
             "regions_covered": list(regions_covered),
             "total_meals": len(plan),
+            "daily_calories": daily_calories,
         },
         "warnings": warnings,
     }

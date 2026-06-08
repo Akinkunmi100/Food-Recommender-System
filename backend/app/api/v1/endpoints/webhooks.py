@@ -1,54 +1,92 @@
 """Webhooks endpoints for Stripe and Paystack."""
 
+import hashlib
+import hmac
+import json
 import logging
+from uuid import UUID
+
+import stripe
 from fastapi import APIRouter, Request, HTTPException, Depends
-from typing import Dict, Any
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.deps import get_db
-from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.database import get_db
+from app.models.user import User
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-import stripe
 stripe.api_key = settings.STRIPE_SECRET_KEY
+
+
+async def update_subscription(
+    db: AsyncSession,
+    user_id: str | None,
+    *,
+    active: bool,
+    plan: str = "free",
+    provider: str,
+    reference: str | None = None,
+) -> None:
+    """Apply a verified provider event to a user's subscription state."""
+    if not user_id:
+        logger.warning("Verified %s event did not include a user_id", provider)
+        return
+    try:
+        parsed_id = UUID(user_id)
+    except ValueError:
+        logger.warning("Verified %s event included an invalid user_id", provider)
+        return
+    result = await db.execute(select(User).where(User.id == parsed_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        logger.warning("Verified %s event references an unknown user", provider)
+        return
+    user.is_premium = active
+    user.subscription_plan = plan if active else "free"
+    user.subscription_provider = provider
+    user.subscription_reference = reference
+    user.subscription_status = "active" if active else "cancelled"
+    await db.flush()
 
 
 @router.post("/stripe")
 async def stripe_webhook(request: Request, db: AsyncSession = Depends(get_db)):
     """Handle Stripe webhooks."""
     payload = await request.body()
-    sig_header = request.headers.get("stripe-signature")
-
-    # In production, use STRIPE_WEBHOOK_SECRET
-    # endpoint_secret = settings.STRIPE_WEBHOOK_SECRET
-    
+    sig_header = request.headers.get("stripe-signature", "")
+    if not settings.STRIPE_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Stripe webhook is not configured")
     try:
-        # For testing without verification, parse JSON
-        # event = stripe.Webhook.construct_event(payload, sig_header, endpoint_secret)
-        import json
-        event = json.loads(payload)
-    except ValueError as e:
-        logger.error("Invalid Stripe payload")
-        raise HTTPException(status_code=400, detail="Invalid payload")
-    except Exception as e:
-        logger.error(f"Stripe Webhook error: {e}")
-        raise HTTPException(status_code=400, detail="Webhook error")
+        event = stripe.Webhook.construct_event(
+            payload, sig_header, settings.STRIPE_WEBHOOK_SECRET
+        )
+    except (ValueError, stripe.error.SignatureVerificationError) as exc:
+        logger.warning("Rejected invalid Stripe webhook: %s", exc)
+        raise HTTPException(status_code=400, detail="Invalid webhook signature") from exc
 
-    # Handle the event
-    if event['type'] == 'checkout.session.completed':
-        session = event['data']['object']
-        # customer_email = session.get('customer_details', {}).get('email')
-        # metadata = session.get('metadata', {})
-        # user_id = metadata.get('user_id')
-        logger.info(f"Stripe payment successful for session: {session.get('id')}")
-        # Update user tier in DB here
-        
-    elif event['type'] == 'customer.subscription.deleted':
-        subscription = event['data']['object']
-        logger.info(f"Stripe subscription canceled: {subscription.get('id')}")
-        # Downgrade user tier here
+    event_type = event["type"]
+    data = event["data"]["object"]
+    metadata = data.get("metadata", {})
+    if event_type in {"checkout.session.completed", "customer.subscription.updated"}:
+        await update_subscription(
+            db,
+            metadata.get("user_id"),
+            active=True,
+            plan=metadata.get("plan", "premium"),
+            provider="stripe",
+            reference=data.get("subscription") or data.get("id"),
+        )
+    elif event_type == "customer.subscription.deleted":
+        await update_subscription(
+            db,
+            metadata.get("user_id"),
+            active=False,
+            provider="stripe",
+            reference=data.get("id"),
+        )
 
     return {"status": "success"}
 
@@ -56,34 +94,40 @@ async def stripe_webhook(request: Request, db: AsyncSession = Depends(get_db)):
 @router.post("/paystack")
 async def paystack_webhook(request: Request, db: AsyncSession = Depends(get_db)):
     """Handle Paystack webhooks."""
-    # Paystack sends POST with JSON payload. We should verify HMAC signature.
-    import hmac
-    import hashlib
-    
     payload = await request.body()
     sig_header = request.headers.get("x-paystack-signature")
-    
+    if not settings.PAYSTACK_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Paystack webhook is not configured")
     if not sig_header:
         raise HTTPException(status_code=400, detail="Missing signature")
-        
-    # Verify signature
-    secret = bytes(settings.PAYSTACK_SECRET_KEY, 'utf-8')
+
+    secret = settings.PAYSTACK_SECRET_KEY.encode("utf-8")
     computed_sig = hmac.new(secret, payload, hashlib.sha512).hexdigest()
-    
-    if computed_sig != sig_header:
-        # In dev mode, we might bypass this if testing locally without ngrok
-        if settings.is_production:
-            logger.warning("Invalid Paystack signature")
-            raise HTTPException(status_code=400, detail="Invalid signature")
-            
-    import json
+
+    if not hmac.compare_digest(computed_sig, sig_header):
+        logger.warning("Rejected invalid Paystack signature")
+        raise HTTPException(status_code=400, detail="Invalid signature")
+
     event = json.loads(payload)
-    
-    if event.get('event') == 'charge.success':
-        data = event['data']
-        # reference = data.get('reference')
-        # customer_email = data.get('customer', {}).get('email')
-        logger.info(f"Paystack payment successful for reference: {data.get('reference')}")
-        # Update user tier in DB here
-        
+
+    data = event.get("data", {})
+    metadata = data.get("metadata", {})
+    if event.get("event") in {"charge.success", "subscription.create"}:
+        await update_subscription(
+            db,
+            metadata.get("user_id"),
+            active=True,
+            plan=metadata.get("plan", "premium"),
+            provider="paystack",
+            reference=data.get("reference") or data.get("subscription_code"),
+        )
+    elif event.get("event") in {"subscription.disable", "subscription.not_renew"}:
+        await update_subscription(
+            db,
+            metadata.get("user_id"),
+            active=False,
+            provider="paystack",
+            reference=data.get("subscription_code"),
+        )
+
     return {"status": "success"}

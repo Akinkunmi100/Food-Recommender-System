@@ -2,14 +2,23 @@
 
 import logging
 import time
+import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+import sentry_sdk
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.database import get_db
+from app.core.rate_limit import limiter
 from app.api.v1.router import api_router
+from app.services.cache_service import get_redis
 
 # ─── Structured Logging ─────────────────────────────────
 logging.basicConfig(
@@ -30,6 +39,9 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     """Create and configure the FastAPI application."""
+    if settings.SENTRY_DSN:
+        sentry_sdk.init(dsn=settings.SENTRY_DSN, environment=settings.APP_ENV)
+
     app = FastAPI(
         title=settings.APP_NAME,
         description=(
@@ -41,6 +53,8 @@ def create_app() -> FastAPI:
         redoc_url=None if settings.is_production else "/redoc",
         lifespan=lifespan,
     )
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     # ─── CORS ────────────────────────────────────────────
     app.add_middleware(
@@ -55,7 +69,9 @@ def create_app() -> FastAPI:
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         start = time.perf_counter()
+        request_id = request.headers.get("x-request-id", str(uuid.uuid4()))
         response = await call_next(request)
+        response.headers["x-request-id"] = request_id
         duration_ms = (time.perf_counter() - start) * 1000
         logger.info(
             "%s %s → %d (%.1fms)",
@@ -84,6 +100,18 @@ def create_app() -> FastAPI:
             "version": "1.0.0",
             "env": settings.APP_ENV,
         }
+
+    @app.get("/health/ready", tags=["Health"])
+    async def readiness_check(db: AsyncSession = Depends(get_db)):
+        """Verify required backing services are reachable."""
+        await db.execute(text("SELECT 1"))
+        redis = await get_redis()
+        if redis is None:
+            return JSONResponse(
+                status_code=503,
+                content={"status": "not_ready", "database": "ok", "redis": "unavailable"},
+            )
+        return {"status": "ready", "database": "ok", "redis": "ok"}
 
     return app
 

@@ -3,14 +3,18 @@
 from typing import List
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_premium_user
 from app.models.user import User
 from app.models.dish import Dish
-from app.models.ingredient import Ingredient, DishIngredient
+from app.models.ingredient import Ingredient
 from app.schemas.schemas import KitchenIngredients, RecommendationResponse, DishResponse
+from app.models.meal_history import MealHistory
+from app.models.enums import InteractionType
+from app.services.recommendation_engine import apply_user_safety_filters
 
 router = APIRouter()
 
@@ -18,7 +22,7 @@ router = APIRouter()
 @router.post("/match", response_model=List[RecommendationResponse])
 async def match_kitchen_ingredients(
     kitchen: KitchenIngredients,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_premium_user),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -33,48 +37,47 @@ async def match_kitchen_ingredients(
     # Normalize input
     user_ingredients = {ing.strip().lower() for ing in kitchen.ingredients}
 
-    # Find matching ingredient IDs by canonical name or synonyms
-    matched_ingredient_ids = set()
-    for ing_name in user_ingredients:
-        result = await db.execute(
-            select(Ingredient.id).where(
-                func.lower(Ingredient.canonical_name) == ing_name
-            )
-        )
-        row = result.first()
-        if row:
-            matched_ingredient_ids.add(row[0])
-            continue
-
-        # Try synonym match
-        result = await db.execute(
-            select(Ingredient.id).where(
-                Ingredient.synonyms.any(ing_name)
-            )
-        )
-        row = result.first()
-        if row:
-            matched_ingredient_ids.add(row[0])
+    ingredients_result = await db.execute(select(Ingredient))
+    ingredients = ingredients_result.scalars().all()
+    ingredient_names = {
+        name.lower(): ingredient.id
+        for ingredient in ingredients
+        for name in [ingredient.canonical_name, *(ingredient.synonyms or [])]
+    }
+    ingredient_by_id = {ingredient.id: ingredient for ingredient in ingredients}
+    matched_ingredient_ids = {
+        ingredient_names[name]
+        for name in user_ingredients
+        if name in ingredient_names
+    }
 
     if not matched_ingredient_ids:
         return []
 
     # Find all dishes and their required ingredients
-    dishes_result = await db.execute(
-        select(Dish).limit(200)
+    dish_query = apply_user_safety_filters(
+        select(Dish).options(selectinload(Dish.dish_ingredients)),
+        current_user,
     )
+    dishes_result = await db.execute(dish_query)
     all_dishes = dishes_result.scalars().all()
+    tried_result = await db.execute(
+        select(MealHistory.dish_id).where(
+            MealHistory.user_id == current_user.id,
+            MealHistory.interaction_type.in_([
+                InteractionType.COOKED,
+                InteractionType.RATED,
+            ]),
+        ).distinct()
+    )
+    tried_ids = {row[0] for row in tried_result.all()}
 
     scored = []
     for dish in all_dishes:
-        # Get dish's required ingredients
-        di_result = await db.execute(
-            select(DishIngredient).where(
-                DishIngredient.dish_id == dish.id,
-                DishIngredient.is_required == True,
-            )
-        )
-        dish_ingredients = di_result.scalars().all()
+        dish_ingredients = [
+            mapping for mapping in dish.dish_ingredients
+            if mapping.is_required
+        ]
 
         if not dish_ingredients:
             continue
@@ -89,14 +92,11 @@ async def match_kitchen_ingredients(
 
         # Find missing ingredients
         missing_ids = required_ids - matched_ingredient_ids
-        missing_names = []
-        for mid in missing_ids:
-            ing_result = await db.execute(
-                select(Ingredient.canonical_name).where(Ingredient.id == mid)
-            )
-            name = ing_result.scalar()
-            if name:
-                missing_names.append(name)
+        missing_names = [
+            ingredient_by_id[mid].canonical_name
+            for mid in missing_ids
+            if mid in ingredient_by_id
+        ]
 
         # Get substitution tips for missing ingredients
         sub_tips = []
@@ -110,7 +110,7 @@ async def match_kitchen_ingredients(
             match_score=match_pct / 100.0,
             missing_ingredients=missing_names[:5],
             substitution_tips=sub_tips[:3],
-            is_new_to_user=False,
+            is_new_to_user=dish.id not in tried_ids,
         ))
 
     scored.sort(key=lambda x: x.match_percentage or 0, reverse=True)

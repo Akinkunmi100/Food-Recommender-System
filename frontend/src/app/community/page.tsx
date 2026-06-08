@@ -4,12 +4,15 @@ import { submitRecipe, type CommunityRecipe } from '@/lib/api';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import styles from './page.module.css';
+import { getAuthToken } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
 
 const REGIONS = ['yoruba', 'igbo', 'hausa_fulani', 'efik_delta', 'middle_belt', 'diaspora_adapted'];
 const CATEGORIES = ['soup', 'stew', 'rice_dish', 'swallow', 'porridge', 'protein', 'snack', 'drink'];
 const METHODS = ['boiling', 'frying', 'grilling', 'steaming', 'roasting', 'one-pot', 'baking', 'smoking'];
 
 export default function CommunityPage() {
+  const router = useRouter();
   const [step, setStep] = useState(1);
   const [submitted, setSubmitted] = useState(false);
   const [recipe, setRecipe] = useState<CommunityRecipe>({
@@ -40,8 +43,8 @@ export default function CommunityPage() {
   }
 
   async function handleSubmit() {
-    const token = localStorage.getItem('token');
-    if (!token) { window.location.href = '/login'; return; }
+    const token = getAuthToken();
+    if (!token) { router.push('/login'); return; }
     try {
       await submitRecipe(token, recipe);
       setSubmitted(true);

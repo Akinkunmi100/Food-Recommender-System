@@ -14,7 +14,7 @@ Commands:
 """
 
 import re
-from typing import Optional, Tuple
+from typing import Optional
 
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession

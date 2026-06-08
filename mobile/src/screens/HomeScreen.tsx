@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, TouchableOpacity } from 'react-native';
 import { getRecommendations, getVarietyScore, type Recommendation, type VarietyScoreData, getToken } from '../api';
 
 // ─── Color Palette ───

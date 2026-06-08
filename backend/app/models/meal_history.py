@@ -3,8 +3,7 @@
 import uuid
 from datetime import datetime
 from sqlalchemy import (
-    Column, String, Integer, Float, DateTime, Text,
-    Enum as SAEnum, ForeignKey
+    Column, Integer, Float, DateTime, Enum as SAEnum, ForeignKey
 )
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from pgvector.sqlalchemy import Vector
@@ -50,8 +49,8 @@ class EatingFingerprint(Base):
     # Pattern vectors
     ingredient_frequency_vector = Column(Vector(300), nullable=True)
     flavor_profile_vector = Column(Vector(6), nullable=True)  # [spicy, smoky, mild, fermented, sweet, umami]
-    region_distribution = Column(JSONB, nullable=True, default={})  # {"yoruba": 0.6, ...}
-    cooking_method_distribution = Column(JSONB, nullable=True, default={})  # {"fried": 0.4, ...}
+    region_distribution = Column(JSONB, nullable=True, default=dict)  # {"yoruba": 0.6, ...}
+    cooking_method_distribution = Column(JSONB, nullable=True, default=dict)  # {"fried": 0.4, ...}
     macro_balance_vector = Column(Vector(3), nullable=True)  # [avg_carb%, avg_protein%, avg_fat%]
 
     # Anti-repetition metrics
@@ -75,7 +74,7 @@ class VarietyScore(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True)
 
     current_score = Column(Integer, default=50)  # 0–100
-    score_history = Column(JSONB, nullable=True, default=[])  # [{date, score, breakdown}, ...]
+    score_history = Column(JSONB, nullable=True, default=list)  # [{date, score, breakdown}, ...]
     rank_label = Column(SAEnum(VarietyRank), default=VarietyRank.CURIOUS_COOK)
     last_calculated = Column(DateTime, default=datetime.utcnow)
 

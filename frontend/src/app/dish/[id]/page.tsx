@@ -5,6 +5,7 @@ import { getDishDetail, generateRecipe, submitFeedback, logInteraction, type Dis
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import styles from './page.module.css';
+import { getAuthToken } from '@/lib/auth';
 
 export default function DishDetailPage() {
   const params = useParams();
@@ -15,21 +16,19 @@ export default function DishDetailPage() {
   const [recipe, setRecipe] = useState<RecipeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingRecipe, setLoadingRecipe] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
+  const [token] = useState<string | null>(() => getAuthToken());
 
   useEffect(() => {
-    const t = localStorage.getItem('token');
-    setToken(t);
     if (!id) return;
 
     // Log the view
-    if (t) logInteraction(t, { dish_id: id, interaction_type: 'viewed' }).catch(() => {});
+    if (token) logInteraction(token, { dish_id: id, interaction_type: 'viewed' }).catch(() => {});
 
     getDishDetail(id)
       .then(d => {
         setDish(d);
         if (d.instructions) {
-          setRecipe({ steps: d.instructions.map((inst: any) => ({ step: inst.step, instruction: inst.text })), prep_time: d.prep_time_minutes, cook_time: d.cook_time_minutes });
+          setRecipe({ steps: d.instructions.map((inst) => ({ step: inst.step, instruction: inst.text })), prep_time: d.prep_time_minutes, cook_time: d.cook_time_minutes });
         }
       })
       .catch((e) => {
@@ -37,7 +36,7 @@ export default function DishDetailPage() {
         router.push('/');
       })
       .finally(() => setLoading(false));
-  }, [id, router]);
+  }, [id, router, token]);
 
   async function handleGenerateRecipe() {
     if (!token || !dish) return;
@@ -45,7 +44,7 @@ export default function DishDetailPage() {
     try {
       const result = await generateRecipe(token, dish.name_english, dish.region, []);
       setRecipe(result);
-    } catch (e: unknown) {
+    } catch {
       alert('Failed to generate recipe');
     }
     setLoadingRecipe(false);

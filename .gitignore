@@ -26,6 +26,8 @@ dist/
 out/
 build/
 coverage/
+playwright-report/
+test-results/
 *.tsbuildinfo
 expo-env.d.ts
 

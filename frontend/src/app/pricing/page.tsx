@@ -4,8 +4,11 @@ import { getPlans, subscribe, type PlanDetails } from '@/lib/api';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import styles from './page.module.css';
+import { getAuthToken } from '@/lib/auth';
+import { useRouter } from 'next/navigation';
 
 export default function PricingPage() {
+  const router = useRouter();
   const [plans, setPlans] = useState<Record<string, PlanDetails>>({});
   const [loading, setLoading] = useState(true);
   const [country, setCountry] = useState('NG');
@@ -15,12 +18,12 @@ export default function PricingPage() {
   }, []);
 
   async function handleSubscribe(planKey: string) {
-    const token = localStorage.getItem('token');
-    if (!token) { window.location.href = '/login'; return; }
+    const token = getAuthToken();
+    if (!token) { router.push('/login'); return; }
     try {
       const result = await subscribe(token, planKey, country, window.location.origin + '/pricing');
       const url = result.authorization_url || result.checkout_url;
-      if (url) window.location.href = url;
+      if (url) window.location.assign(url);
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : 'Payment failed');
     }

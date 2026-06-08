@@ -1,0 +1,2 @@
+# Optional local embedding generation. The production API can use HuggingFace instead.
+sentence-transformers==3.3.1

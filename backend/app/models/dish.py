@@ -32,8 +32,8 @@ class Dish(Base):
 
     # Classification
     region = Column(SAEnum(Region), nullable=False, index=True)
-    meal_timings = Column(ARRAY(String), nullable=False, default=[])
-    cooking_methods = Column(ARRAY(String), nullable=False, default=[])
+    meal_timings = Column(ARRAY(String), nullable=False, default=list)
+    cooking_methods = Column(ARRAY(String), nullable=False, default=list)
     base_category = Column(SAEnum(DishCategory), nullable=False)
     difficulty = Column(SAEnum(Difficulty), nullable=False, default=Difficulty.MEDIUM)
 
@@ -55,15 +55,15 @@ class Dish(Base):
     glycemic_index_estimate = Column(Integer, nullable=True)
     sodium_mg = Column(Float, nullable=True)
     potassium_mg = Column(Float, nullable=True)
-    allergen_flags = Column(ARRAY(String), nullable=False, default=[])
+    allergen_flags = Column(ARRAY(String), nullable=False, default=list)
     is_nutritionist_verified = Column(Boolean, default=False)
 
     # Anti-repetition fields
     flavor_profile = Column(Vector(6), nullable=True)  # [spicy, smoky, mild, fermented, sweet, umami]
     embedding = Column(Vector(384), nullable=True)  # semantic dish representation
     novelty_score = Column(Integer, nullable=True, default=3)  # 1=staple, 5=rare
-    variety_swap_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True, default=[])
-    nutritional_complement_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True, default=[])
+    variety_swap_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True, default=list)
+    nutritional_complement_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=True, default=list)
 
     # Trend
     trend_status = Column(SAEnum(TrendStatus), default=TrendStatus.CLASSIC)

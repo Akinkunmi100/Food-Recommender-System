@@ -1,19 +1,19 @@
 """API endpoints for LLM-powered features, meal planner, diaspora, feedback, and payment."""
 
-from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from typing import List, Literal, Optional
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_premium_user, get_current_user
 from app.models.user import User
+from app.models.dish import Dish
 from app.services.llm_food_services import (
     generate_recipe_instructions,
     parse_ingredients_from_text,
-    generate_same_soul_suggestion,
-    generate_equivalence_comparison,
-    generate_medical_disclaimer,
     generate_meal_plan_summary,
 )
 from app.services.meal_planner import generate_meal_plan
@@ -24,6 +24,9 @@ from app.services.payment_service import (
     paystack_verify, stripe_verify_session,
     SubscriptionPlan,
 )
+from app.services.cache_service import cache_delete_pattern
+from app.core.config import settings
+from app.core.rate_limit import limiter
 
 router = APIRouter()
 
@@ -31,22 +34,24 @@ router = APIRouter()
 # ─── LLM Endpoints ──────────────────────────────────────
 
 class RecipeRequest(BaseModel):
-    dish_name: str
-    region: str = "yoruba"
-    ingredients: List[str] = []
-    difficulty: str = "medium"
-    servings: int = 4
+    dish_name: str = Field(min_length=2, max_length=255)
+    region: str = Field(default="yoruba", max_length=50)
+    ingredients: List[str] = Field(default_factory=list, max_length=100)
+    difficulty: str = Field(default="medium", pattern="^(easy|medium|advanced)$")
+    servings: int = Field(default=4, ge=1, le=50)
 
 
 class IngredientParseRequest(BaseModel):
-    text: str
-    language: str = "en"
+    text: str = Field(min_length=1, max_length=4000)
+    language: str = Field(default="en", pattern="^(en|pcm)$")
 
 
 @router.post("/ai/recipe")
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def ai_generate_recipe(
+    request: Request,
     req: RecipeRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_premium_user),
 ):
     """Generate AI cooking instructions for a dish."""
     return await generate_recipe_instructions(
@@ -55,9 +60,11 @@ async def ai_generate_recipe(
 
 
 @router.post("/ai/parse-ingredients")
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def ai_parse_ingredients(
+    request: Request,
     req: IngredientParseRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_premium_user),
 ):
     """Parse natural language into structured ingredient list."""
     return await parse_ingredients_from_text(req.text, req.language)
@@ -68,7 +75,7 @@ async def ai_parse_ingredients(
 @router.get("/meal-plan")
 async def get_meal_plan(
     days: int = Query(default=7, le=7, ge=1),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_premium_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Generate a weekly meal plan with auto-diversity enforcement."""
@@ -111,8 +118,10 @@ async def get_african_stores(country: str):
 # ─── Feedback ────────────────────────────────────────────
 
 class FeedbackRequest(BaseModel):
-    feedback_type: str  # too_similar, surprise_me, bored, too_adventurous, perfect
-    dish_id: Optional[str] = None
+    feedback_type: Literal[
+        "too_similar", "surprise_me", "bored", "too_adventurous", "perfect"
+    ]
+    dish_id: Optional[UUID] = None
 
 
 @router.post("/feedback")
@@ -122,12 +131,13 @@ async def submit_feedback(
     db: AsyncSession = Depends(get_db),
 ):
     """Submit explicit feedback to adjust recommendations."""
-    from uuid import UUID as PyUUID
-    dish_uuid = PyUUID(req.dish_id) if req.dish_id else None
+    if req.dish_id and not await db.scalar(select(Dish.id).where(Dish.id == req.dish_id)):
+        raise HTTPException(status_code=404, detail="Dish not found")
     result = await handle_explicit_feedback(
-        db, current_user.id, req.feedback_type, dish_uuid
+        db, current_user.id, req.feedback_type, req.dish_id
     )
     await db.commit()
+    await cache_delete_pattern(f"recs:{current_user.id}:*")
     return result
 
 
@@ -165,7 +175,10 @@ async def subscribe(
     current_user: User = Depends(get_current_user),
 ):
     """Create a subscription checkout session."""
-    plan = SubscriptionPlan(req.plan)
+    try:
+        plan = SubscriptionPlan(req.plan)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Unknown subscription plan") from exc
     result = await create_subscription(
         email=current_user.email,
         plan=plan,
@@ -177,12 +190,12 @@ async def subscribe(
 
 
 @router.get("/subscribe/verify/paystack/{reference}")
-async def verify_paystack(reference: str):
+async def verify_paystack(reference: str, current_user: User = Depends(get_current_user)):
     """Verify a Paystack payment."""
     return await paystack_verify(reference)
 
 
 @router.get("/subscribe/verify/stripe/{session_id}")
-async def verify_stripe(session_id: str):
+async def verify_stripe(session_id: str, current_user: User = Depends(get_current_user)):
     """Verify a Stripe checkout session."""
     return await stripe_verify_session(session_id)

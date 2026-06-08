@@ -14,8 +14,8 @@ import os
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import select, text
-from app.core.database import engine, async_session_factory, Base
+from sqlalchemy import select
+from app.core.database import async_session_factory
 from app.models.dish import Dish
 from app.models.ingredient import Ingredient, DishIngredient
 from app.models.equivalence import EquivalenceMap
@@ -26,15 +26,6 @@ from scripts.seed_dishes_part1 import DISHES_PART1
 from scripts.seed_dishes_part2 import DISHES_PART2
 from scripts.seed_equivalences import EQUIVALENCE_DATA
 from scripts.seed_dish_ingredients import DISH_INGREDIENTS
-
-
-async def create_tables():
-    """Create all tables (use Alembic for production)."""
-    async with engine.begin() as conn:
-        # Enable pgvector extension
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        await conn.run_sync(Base.metadata.create_all)
-    print("✅ Tables created")
 
 
 async def seed_ingredients():
@@ -201,7 +192,6 @@ async def main():
     print("🍲 NaijaFood AI — Database Seeder")
     print("=" * 40)
 
-    await create_tables()
     await seed_ingredients()
     await seed_dishes()
     await seed_dish_ingredients()

@@ -55,7 +55,7 @@ async def _generate_api_embeddings(texts: List[str]) -> List[List[float]]:
     """Fallback: generate embeddings via HuggingFace API."""
     import httpx
 
-    hf_key = os.getenv("HF_API_KEY", "")
+    hf_key = os.getenv("HUGGINGFACE_API_KEY", "")
     if not hf_key:
         raise RuntimeError("No HF_API_KEY set and sentence-transformers not installed")
 

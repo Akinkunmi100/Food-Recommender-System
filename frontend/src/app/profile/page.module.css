@@ -13,6 +13,11 @@
 .gradientBadge { background: rgba(232, 93, 4, .12); color: var(--primary); }
 .goalBadge { background: rgba(45, 106, 79, .12); color: var(--secondary); }
 .statsGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem; }
+.insightsGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 2rem; }
+.insightCard { background: var(--card-bg); border: 1px solid var(--glass-border); border-radius: 16px; padding: 1.5rem; }
+.insightCard h3 { font-size: 1rem; margin-bottom: 1rem; }
+.favoriteList { display: flex; flex-wrap: wrap; gap: .5rem; }
+.favoriteList a { color: var(--primary); background: rgba(232, 93, 4, .1); border-radius: 12px; padding: .35rem .7rem; font-size: .8rem; }
 .varietyCard, .reportCard { background: var(--card-bg); border: 1px solid var(--glass-border); border-radius: 16px; padding: 1.5rem; }
 .varietyCard h3, .reportCard h3 { font-size: 1rem; margin-bottom: 1rem; }
 .history { margin-top: 1rem; }
@@ -34,4 +39,4 @@
 .alertIcon { font-size: 1.2rem; flex-shrink: 0; }
 .alertCard p { font-size: .85rem; color: var(--text-secondary); line-height: 1.4; }
 .joined { text-align: center; font-size: .8rem; color: var(--text-muted); padding: 2rem; }
-@media (max-width: 600px) { .statsGrid { grid-template-columns: 1fr; } .profileHeader { flex-direction: column; text-align: center; } .badges { justify-content: center; } }
+@media (max-width: 600px) { .statsGrid, .insightsGrid { grid-template-columns: 1fr; } .profileHeader { flex-direction: column; text-align: center; } .badges { justify-content: center; } }

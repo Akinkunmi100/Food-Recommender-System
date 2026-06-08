@@ -28,7 +28,7 @@ async def auth_client(client: AsyncClient) -> AsyncClient:
     """Authenticated client with a valid JWT token."""
     # Register a test user
     reg = await client.post("/api/v1/users/register", json={
-        "email": "test@naijafood.test",
+        "email": "test@naijafood.example.com",
         "password": "testpassword123",
         "full_name": "Test User"
     })
@@ -36,7 +36,7 @@ async def auth_client(client: AsyncClient) -> AsyncClient:
 
     # Login
     login = await client.post("/api/v1/users/login", json={
-        "email": "test@naijafood.test",
+        "email": "test@naijafood.example.com",
         "password": "testpassword123"
     })
     assert login.status_code == 200

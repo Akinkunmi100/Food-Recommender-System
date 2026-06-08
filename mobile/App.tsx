@@ -1,7 +1,7 @@
 import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, Text, View, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useState, useEffect } from 'react';
-import { getToken } from './src/api';
+import { getToken, hydrateToken } from './src/api';
 
 import HomeScreen from './src/screens/HomeScreen';
 import KitchenScreen from './src/screens/KitchenScreen';
@@ -17,11 +17,13 @@ export default function App() {
   const [isInitializing, setIsInitializing] = useState(true);
 
   useEffect(() => {
-    // Check initial auth state
-    if (!getToken()) {
-      setAuthView('login');
-    }
-    setIsInitializing(false);
+    let active = true;
+    hydrateToken().then((token) => {
+      if (!active) return;
+      if (!token) setAuthView('login');
+      setIsInitializing(false);
+    });
+    return () => { active = false; };
   }, []);
 
   if (isInitializing) {
@@ -33,7 +35,7 @@ export default function App() {
     return (
       <View style={styles.container}>
         <StatusBar style="light" />
-        <LoginScreen onLoginSuccess={() => setAuthView('onboarding')} />
+        <LoginScreen onLoginSuccess={() => setAuthView('none')} />
         <TouchableOpacity style={styles.skipBtn} onPress={() => setAuthView('none')}>
           <Text style={styles.skipText}>Skip for now</Text>
         </TouchableOpacity>

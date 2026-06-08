@@ -1,91 +1,90 @@
 # Deploying NaijaFood AI
 
-This project is fully containerized using Docker, allowing you to deploy the entire stack (Frontend, Backend, PostgreSQL with `pgvector`, and Redis) with a single command.
+## Production Requirements
 
-## Prerequisites
-- **Docker**: Installed and running on your server or local machine.
-- **Docker Compose**: Usually included with Docker Desktop.
+- Docker Engine and Docker Compose
+- A DNS name and HTTPS reverse proxy such as Caddy, Nginx, or a cloud load balancer
+- Strong production secrets
+- Provider credentials for any enabled payment, email, LLM, or WhatsApp integrations
 
----
+Copy the root template and set every required value:
 
-## 1. Environment Setup
+```bash
+cp .env.example .env
+openssl rand -hex 32
+```
 
-Create a `.env` file in the root directory (`/Food Recommender`) and configure your secrets. A template looks like this:
+At minimum, replace:
 
 ```env
-# Database & Redis (Matches docker-compose.yml)
-DATABASE_URL=postgresql+asyncpg://postgres:password@db:5432/naijafood_db
-REDIS_URL=redis://redis:6379/0
-
-# Security
-SECRET_KEY=generate_a_secure_random_string_here
-
-# LLM Providers (Add at least one)
-LLM_PROVIDER_CHAIN=gemini,openai,ollama,huggingface
-OPENAI_API_KEY=your_openai_key
-GEMINI_API_KEY=your_gemini_key
-HUGGINGFACE_API_KEY=your_hf_key
-
-# Payments
-PAYSTACK_SECRET_KEY=your_paystack_test_key
-STRIPE_SECRET_KEY=your_stripe_test_key
-
-# WhatsApp (Twilio)
-TWILIO_ACCOUNT_SID=your_twilio_sid
-TWILIO_AUTH_TOKEN=your_twilio_token
+POSTGRES_PASSWORD=replace-with-a-strong-password
+JWT_SECRET_KEY=replace-with-openssl-output
+CORS_ORIGINS=https://food.example.com
+PAYMENT_CALLBACK_ORIGINS=https://food.example.com
+NEXT_PUBLIC_API_URL=https://api.food.example.com/api/v1
 ```
 
----
-
-## 2. Running the Stack
-
-To build and start all 4 containers in the background, run:
+## Start Production
 
 ```bash
-docker-compose up --build -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backend python -m scripts.seed_db
 ```
 
-**Services Running:**
-- Next.js Frontend: `http://localhost:3000`
-- FastAPI Backend: `http://localhost:8000` (API Docs: `http://localhost:8000/docs`)
-- PostgreSQL Database: Port `5432`
-- Redis Cache: Port `6379`
+The backend container runs database migrations before starting Uvicorn. The seed
+command is idempotent and should only be run when initial catalogue data is needed.
 
----
+The production override:
 
-## 3. Database Initialization (Migrations)
+- requires explicit production secrets
+- sets `APP_ENV=production`
+- disables development debug mode
+- removes the backend source-code bind mount
+- does not publish PostgreSQL or Redis ports
 
-Once the containers are successfully running, you must initialize the database schema. Run the Alembic migrations inside the running backend container:
+Frontend and backend ports remain published for a reverse proxy. Restrict them with
+host firewall rules or change their Compose bindings for your infrastructure.
+
+## Health and Operations
 
 ```bash
-docker-compose exec backend alembic upgrade head
+curl https://api.food.example.com/health
+curl https://api.food.example.com/health/ready
+docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f backend
+docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
 ```
 
-If you need to populate the initial database with ingredients and dishes, you can optionally create a seed script and run it the same way:
+`/health/ready` checks PostgreSQL and Redis. Treat a non-200 response as not ready
+for traffic.
+
+## Payment Webhooks
+
+Configure provider dashboards to call:
+
+```text
+https://api.food.example.com/api/v1/webhooks/stripe
+https://api.food.example.com/api/v1/webhooks/paystack
+```
+
+Set `STRIPE_WEBHOOK_SECRET` and `PAYSTACK_SECRET_KEY`. The API rejects unsigned or
+invalid webhook payloads.
+
+## Email, WhatsApp, and Monitoring
+
+- Set `RESEND_API_KEY` and `EMAIL_FROM` for verification/reset email delivery.
+- Set Twilio credentials and configure its webhook to `/api/v1/whatsapp/webhook`.
+- Set `SENTRY_DSN` for server error monitoring.
+- Set `ADMIN_EMAILS` to a comma-separated allowlist or mark admin users in the database.
+
+## Backups and Updates
+
+Back up the `postgres_data` volume or use managed PostgreSQL snapshots before updates.
+
 ```bash
-docker-compose exec backend python app/scripts/seed_data.py
+docker compose -f docker-compose.yml -f docker-compose.prod.yml pull
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
 ```
 
----
-
-## 4. Useful Docker Commands
-
-- **View Backend Logs (API/Errors):**
-  ```bash
-  docker-compose logs -f backend
-  ```
-- **Stop all services:**
-  ```bash
-  docker-compose down
-  ```
-- **Rebuild after code changes:**
-  ```bash
-  docker-compose up --build -d
-  ```
-
----
-
-## Production Security Notes
-1. **Change the Default Database Password**: Update `POSTGRES_PASSWORD` in `docker-compose.yml` and the `DATABASE_URL` in your `.env` file.
-2. **Reverse Proxy & SSL**: For a live server, put `nginx` or `Caddy` in front of your containers to provide SSL (HTTPS) and route traffic to ports `3000` and `8000`.
-3. **Persisted Volumes**: The database (`postgres_data`) and cache (`redis_data`) use persistent Docker volumes so data survives container restarts.
+Migrations run automatically during backend startup. Review new migrations before
+deploying and keep a tested database restore procedure.

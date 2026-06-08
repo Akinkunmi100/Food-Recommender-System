@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Optional
 from uuid import UUID
 
-from sqlalchemy import select, func, and_
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
@@ -155,8 +155,9 @@ async def handle_explicit_feedback(
         response["message"] = "Got it! We'll show you more diverse options."
 
     elif feedback_type == "surprise_me":
-        user.novelty_gradient = NoveltyGradient.ADVENTUROUS
+        user.adventure_mode_until = datetime.utcnow() + timedelta(hours=24)
         response["new_gradient"] = "adventurous"
+        response["expires_at"] = user.adventure_mode_until.isoformat()
         response["message"] = "Adventure mode activated! 🚀 Expect some exciting dishes."
 
     elif feedback_type == "bored":
@@ -179,16 +180,6 @@ async def handle_explicit_feedback(
     else:
         response["applied"] = False
         response["message"] = f"Unknown feedback type: {feedback_type}"
-
-    if dish_id:
-        # Log this as a feedback interaction
-        history = MealHistory(
-            user_id=user_id,
-            dish_id=dish_id,
-            interaction_type=InteractionType.RATED,
-            source=None,
-        )
-        db.add(history)
 
     await db.flush()
     return response

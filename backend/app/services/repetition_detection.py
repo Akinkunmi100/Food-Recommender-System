@@ -182,7 +182,7 @@ async def detect_method_repeats(
 # ─── Combined Detection ─────────────────────────────────
 
 async def run_full_detection(
-    db: AsyncSession, user_id: UUID
+    db: AsyncSession, user_id: UUID, persist: bool = True
 ) -> List[Dict]:
     """Run all repetition detectors and persist active flags."""
     all_alerts = []
@@ -194,6 +194,9 @@ async def run_full_detection(
     all_alerts.extend(dish_repeats)
     all_alerts.extend(category_repeats)
     all_alerts.extend(method_repeats)
+
+    if not persist:
+        return all_alerts
 
     # Persist new flags (clear resolved ones first)
     old_flags = await db.execute(
@@ -227,7 +230,7 @@ async def generate_weekly_report(
     db: AsyncSession, user_id: UUID
 ) -> Dict:
     """Generate a weekly variety report for the user."""
-    alerts = await run_full_detection(db, user_id)
+    alerts = await run_full_detection(db, user_id, persist=False)
 
     since = datetime.utcnow() - timedelta(days=7)
     result = await db.execute(

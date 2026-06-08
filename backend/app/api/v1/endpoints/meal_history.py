@@ -1,7 +1,7 @@
 """Meal history endpoints — auth-protected interaction logging."""
 
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from datetime import datetime, timedelta
@@ -10,7 +10,9 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.user import User
 from app.models.meal_history import MealHistory
+from app.models.dish import Dish
 from app.schemas.schemas import MealHistoryCreate, MealHistoryResponse
+from app.services.cache_service import cache_delete_pattern
 
 router = APIRouter()
 
@@ -22,6 +24,9 @@ async def log_meal_interaction(
     db: AsyncSession = Depends(get_db),
 ):
     """Log a meal interaction (view, save, cook, rate, skip). Requires auth."""
+    dish_exists = await db.scalar(select(Dish.id).where(Dish.id == entry.dish_id))
+    if not dish_exists:
+        raise HTTPException(status_code=404, detail="Dish not found")
     history = MealHistory(
         user_id=current_user.id,
         dish_id=entry.dish_id,
@@ -33,6 +38,7 @@ async def log_meal_interaction(
     db.add(history)
     await db.flush()
     await db.refresh(history)
+    await cache_delete_pattern(f"recs:{current_user.id}:*")
     return history
 
 

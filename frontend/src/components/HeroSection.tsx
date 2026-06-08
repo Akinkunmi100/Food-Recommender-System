@@ -40,7 +40,7 @@ export default function HeroSection() {
           </div>
           <div className={styles.stat}>
             <span className={styles.statNumber}>23</span>
-            <span className={styles.statLabel}>Int'l Pairings</span>
+            <span className={styles.statLabel}>International Pairings</span>
           </div>
         </div>
       </div>

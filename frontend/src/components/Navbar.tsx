@@ -19,7 +19,8 @@ export default function Navbar() {
         <div className={`${styles.links} ${menuOpen ? styles.open : ""}`}>
           <Link href="/#explore" className={styles.link}>Explore</Link>
           <Link href="/kitchen" className={styles.link}>My Kitchen</Link>
-          <Link href="/trending" className={styles.link}>Trending</Link>
+          <Link href="/meal-plan" className={styles.link}>Meal Plan</Link>
+          <Link href="/equivalences" className={styles.link}>Equivalences</Link>
           <Link href="/login" className="btn btn-primary btn-sm">Get Started</Link>
         </div>
 

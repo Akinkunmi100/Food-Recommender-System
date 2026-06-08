@@ -4,6 +4,7 @@ uvicorn[standard]==0.34.0
 python-dotenv==1.0.1
 pydantic==2.10.4
 pydantic-settings==2.7.1
+email-validator==2.2.0
 
 # Database
 sqlalchemy==2.0.36
@@ -17,10 +18,8 @@ passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 httpx==0.28.1
 
-# AI/ML
-scikit-learn==1.6.1
+# Numeric analysis
 numpy==2.2.1
-sentence-transformers==3.3.1
 
 # LLM
 openai==1.58.1

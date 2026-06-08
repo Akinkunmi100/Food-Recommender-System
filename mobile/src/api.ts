@@ -3,11 +3,33 @@
  * Mirrors the web frontend client with React Native-compatible storage.
  */
 
-const API_BASE = "http://localhost:8000/api/v1";
+import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 
-// Simple token storage (use expo-secure-store in production)
+const API_BASE = process.env.EXPO_PUBLIC_API_URL || Platform.select({
+  android: "http://10.0.2.2:8000/api/v1",
+  default: "http://localhost:8000/api/v1",
+});
+const ACCESS_TOKEN_KEY = "naijafood.access_token";
+const REFRESH_TOKEN_KEY = "naijafood.refresh_token";
+
 let authToken: string | null = null;
-export function setToken(token: string | null) { authToken = token; }
+export async function hydrateToken() {
+  authToken = await SecureStore.getItemAsync(ACCESS_TOKEN_KEY);
+  return authToken;
+}
+export async function setToken(token: string, refreshToken?: string) {
+  authToken = token;
+  await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, token);
+  if (refreshToken) await SecureStore.setItemAsync(REFRESH_TOKEN_KEY, refreshToken);
+}
+export async function removeToken() {
+  authToken = null;
+  await Promise.all([
+    SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY),
+    SecureStore.deleteItemAsync(REFRESH_TOKEN_KEY),
+  ]);
+}
 export function getToken() { return authToken; }
 
 async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
@@ -16,18 +38,35 @@ async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise
     ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
   };
 
-  const res = await fetch(`${API_BASE}${endpoint}`, { ...options, headers });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${endpoint}`, {
+      ...options,
+      headers,
+      signal: options.signal || controller.signal,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error("Request timed out");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 
   if (!res.ok) {
     const error = await res.json().catch(() => ({ detail: "Request failed" }));
     throw new Error(error.detail || `API error: ${res.status}`);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
 // ─── Auth ───
 export const login = (email: string, password: string) =>
-  apiFetch<{ access_token: string }>("/users/login", {
+  apiFetch<{ access_token: string; refresh_token?: string }>("/users/login", {
     method: "POST", body: JSON.stringify({ email, password }),
   });
 
@@ -37,6 +76,11 @@ export const register = (email: string, password: string, fullName?: string) =>
   });
 
 export const getProfile = () => apiFetch<UserProfile>("/users/me");
+
+export const completeOnboarding = (data: OnboardingData) =>
+  apiFetch<UserProfile>("/users/onboarding", {
+    method: "POST", body: JSON.stringify(data),
+  });
 
 // ─── Dishes ───
 export const getTrendingDishes = (limit = 6) =>
@@ -84,6 +128,15 @@ export interface UserProfile {
   is_premium: boolean; created_at: string;
 }
 
+export interface OnboardingData {
+  health_goal: string;
+  dietary_restrictions: string[];
+  preferred_regions: string[];
+  medical_conditions: string[];
+  allergens?: string[];
+  novelty_gradient: string;
+}
+
 export interface Dish {
   id: string; name_english: string; region: string;
   meal_timings: string[]; base_category: string;
@@ -95,7 +148,7 @@ export interface Dish {
 
 export interface Recommendation {
   dish: Dish; match_score?: number; match_percentage?: number;
-  missing_ingredients?: string[]; is_new_to_user: boolean;
+  missing_ingredients?: string[]; substitution_tips?: string[]; is_new_to_user: boolean;
   anti_repetition_note?: string; trend_badge?: string;
 }
 

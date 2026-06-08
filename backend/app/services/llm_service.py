@@ -35,7 +35,7 @@ class LLMConfig:
     OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.1")
 
-    HF_API_KEY = os.getenv("HF_API_KEY", "")
+    HF_API_KEY = os.getenv("HUGGINGFACE_API_KEY", "")
     HF_MODEL = os.getenv("HF_MODEL", "mistralai/Mistral-7B-Instruct-v0.3")
     HF_BASE_URL = "https://api-inference.huggingface.co/models"
 

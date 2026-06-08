@@ -9,7 +9,7 @@ Implements Layers 1-3 and 6 of the 6-layer pipeline:
 """
 
 from datetime import datetime, timedelta
-from typing import List, Optional, Set
+from typing import Dict, List, Optional, Set
 from uuid import UUID
 
 from sqlalchemy import select, func
@@ -36,6 +36,29 @@ def apply_medical_filters(query, medical_conditions: List[str]):
             query = query.where(Dish.fat_g <= 15)
         elif condition == MedicalCondition.OBESITY.value or condition == "obesity":
             query = query.where(Dish.calories_per_serving <= 500)
+    return query
+
+
+def apply_user_safety_filters(query, user: User):
+    """Exclude dishes that conflict with declared medical or allergen needs."""
+    query = apply_medical_filters(query, user.medical_conditions or [])
+    excluded_allergens = {item.lower() for item in (user.allergens or [])}
+    restriction_allergens = {
+        "gluten_free": "gluten",
+        "dairy_free": "dairy",
+        "nut_free": "nuts",
+        "egg_free": "eggs",
+        "soy_free": "soy",
+        "shellfish_free": "shellfish",
+    }
+    for restriction in user.dietary_restrictions or []:
+        allergen = restriction_allergens.get(restriction.lower())
+        if allergen:
+            excluded_allergens.add(allergen)
+    if excluded_allergens:
+        query = query.where(
+            ~Dish.allergen_flags.overlap(sorted(excluded_allergens))
+        )
     return query
 
 
@@ -87,6 +110,14 @@ def compute_content_score(dish: Dish, user: User) -> float:
     if dish.calories_per_serving and dish.protein_g:
         score += 0.1
 
+    health_goal = user.health_goal.value if user.health_goal else None
+    if health_goal == "gain_muscle" and (dish.protein_g or 0) >= 20:
+        score += 0.1
+    elif health_goal == "lose_weight" and (dish.fiber_g or 0) >= 5:
+        score += 0.1
+    elif health_goal == "eat_healthier" and dish.is_nutritionist_verified:
+        score += 0.1
+
     return min(score, 1.0)
 
 
@@ -126,6 +157,26 @@ async def get_dish_frequency(
     return result.scalar() or 0
 
 
+async def get_recent_dish_frequencies(
+    db: AsyncSession, user_id: UUID, days: int = 7
+) -> Dict[UUID, int]:
+    """Fetch recent interaction frequencies in one query."""
+    since = datetime.utcnow() - timedelta(days=days)
+    result = await db.execute(
+        select(MealHistory.dish_id, func.count(MealHistory.id))
+        .where(
+            MealHistory.user_id == user_id,
+            MealHistory.interaction_type.in_([
+                InteractionType.COOKED,
+                InteractionType.RATED,
+            ]),
+            MealHistory.timestamp >= since,
+        )
+        .group_by(MealHistory.dish_id)
+    )
+    return {dish_id: count for dish_id, count in result.all()}
+
+
 async def get_all_tried_dish_ids(db: AsyncSession, user_id: UUID) -> Set[UUID]:
     """Get all dish IDs user has ever interacted with (for novelty detection)."""
     result = await db.execute(
@@ -145,6 +196,7 @@ def compute_anti_repetition_score(
     all_tried_ids: Set[UUID],
     novelty_gradient: NoveltyGradient,
     variety_score_value: int = 50,
+    recent_frequency: int = 0,
 ) -> float:
     """
     Anti-repetition scoring:
@@ -156,7 +208,7 @@ def compute_anti_repetition_score(
 
     # Recently eaten penalty
     if dish.id in recently_eaten_ids:
-        score -= 0.20
+        score -= min(0.45, 0.15 + recent_frequency * 0.10)
 
     # Never-tried bonus
     if dish.id not in all_tried_ids:
@@ -260,16 +312,11 @@ async def get_recommendations(
     from app.services.collaborative_filtering import get_cf_scores
 
     # --- Layer 1: Build filtered query ---
-    query = select(Dish)
-
-    if user.medical_conditions:
-        query = apply_medical_filters(query, user.medical_conditions)
+    query = apply_user_safety_filters(select(Dish), user)
 
     if meal_slot:
         query = query.where(Dish.meal_timings.any(meal_slot))
 
-    # Fetch more candidates than needed for scoring
-    query = query.limit(limit * 5)
     result = await db.execute(query)
     candidates = result.scalars().all()
 
@@ -278,6 +325,7 @@ async def get_recommendations(
 
     # --- Fetch anti-repetition context ---
     recently_eaten_ids = await get_recent_dish_ids(db, user.id)
+    recent_frequencies = await get_recent_dish_frequencies(db, user.id)
     all_tried_ids = await get_all_tried_dish_ids(db, user.id)
 
     # Get current variety score
@@ -300,22 +348,26 @@ async def get_recommendations(
 
     # --- Score each candidate ---
     scored = []
+    effective_gradient = user.novelty_gradient
+    if user.adventure_mode_until and user.adventure_mode_until > datetime.utcnow():
+        effective_gradient = NoveltyGradient.ADVENTUROUS
     for dish in candidates:
         content = compute_content_score(dish, user)
         anti_rep = compute_anti_repetition_score(
             dish, recently_eaten_ids, all_tried_ids,
-            user.novelty_gradient, variety_value
+            effective_gradient, variety_value,
+            recent_frequencies.get(dish.id, 0),
         )
         trend = compute_trend_score(dish)
         cf = cf_scores.get(dish.id, 0.0)
 
         # Weighted final score
-        final = (
+        final = max(0.0, min(1.0, (
             content * w_content +
             anti_rep * w_anti_rep +
             cf * w_cf +
             trend * w_trend
-        )
+        )))
 
         is_new = dish.id not in all_tried_ids
         recently_eaten = dish.id in recently_eaten_ids

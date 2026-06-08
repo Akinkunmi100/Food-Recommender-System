@@ -1,9 +1,10 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { getMealPlan, type MealPlanData, type MealPlanItem } from '@/lib/api';
+import { buildShoppingList, getMealPlan, saveMealPlan, type MealPlanData, type ShoppingList } from '@/lib/api';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import styles from './page.module.css';
+import { getAuthToken } from '@/lib/auth';
 
 const SLOT_EMOJI: Record<string, string> = { breakfast: '🌅', lunch: '☀️', dinner: '🌙' };
 const CAT_EMOJI: Record<string, string> = {
@@ -13,19 +14,41 @@ const CAT_EMOJI: Record<string, string> = {
 
 export default function MealPlanPage() {
   const [plan, setPlan] = useState<MealPlanData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [token] = useState<string | null>(() => getAuthToken());
+  const [loading, setLoading] = useState(() => Boolean(token));
+  const [error, setError] = useState(() => token ? '' : 'Sign in to create a meal plan');
+  const [saveStatus, setSaveStatus] = useState('');
+  const [shoppingList, setShoppingList] = useState<ShoppingList | null>(null);
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) { setError('Sign in to create a meal plan'); setLoading(false); return; }
+    if (!token) return;
     getMealPlan(token).then(setPlan).catch(e => setError(e.message)).finally(() => setLoading(false));
-  }, []);
+  }, [token]);
 
   function regenerate() {
     setLoading(true);
-    const token = localStorage.getItem('token') || '';
+    if (!token) return;
     getMealPlan(token).then(setPlan).catch(e => setError(e.message)).finally(() => setLoading(false));
+  }
+
+  async function saveCurrentPlan() {
+    if (!token || !plan) return;
+    setSaveStatus('Saving...');
+    try {
+      await saveMealPlan(token, `Meal plan ${new Date().toLocaleDateString()}`, plan);
+      setSaveStatus('Saved');
+    } catch (e) {
+      setSaveStatus(e instanceof Error ? e.message : 'Could not save plan');
+    }
+  }
+
+  async function createShoppingList() {
+    if (!token || !plan) return;
+    try {
+      setShoppingList(await buildShoppingList(token, plan.plan.map(meal => meal.dish_id)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not build shopping list');
+    }
   }
 
   if (loading) return <div className={styles.container}><Navbar /><div className={styles.loading}>Generating your meal plan...</div></div>;
@@ -44,7 +67,12 @@ export default function MealPlanPage() {
             <h1>🗓️ Your Meal Plan</h1>
             <p className={styles.subtitle}>Auto-diversified for maximum variety</p>
           </div>
-          <button className="btn-primary" onClick={regenerate}>🔄 Regenerate</button>
+          <div className={styles.actions}>
+            <button className="btn btn-secondary" onClick={saveCurrentPlan}>Save plan</button>
+            <button className="btn btn-secondary" onClick={createShoppingList}>Shopping list</button>
+            <button className="btn-primary" onClick={regenerate}>🔄 Regenerate</button>
+            {saveStatus && <span className={styles.saveStatus}>{saveStatus}</span>}
+          </div>
         </div>
 
         {plan.ai_summary && <div className={styles.aiSummary}>✨ {plan.ai_summary}</div>}
@@ -58,6 +86,21 @@ export default function MealPlanPage() {
 
         {plan.warnings.length > 0 && (
           <div className={styles.warnings}>{plan.warnings.map((w, i) => <p key={i}>⚠️ {w}</p>)}</div>
+        )}
+
+        {shoppingList && (
+          <section className={styles.shoppingList}>
+            <h2>Shopping List</h2>
+            <p>Ingredients already in your pantry have been excluded.</p>
+            <div className={styles.shoppingGrid}>
+              {shoppingList.items.map(item => (
+                <label key={item.name} className={styles.shoppingItem}>
+                  <input type="checkbox" />
+                  <span>{item.name}{item.quantity_grams ? ` (${item.quantity_grams}g)` : ''}</span>
+                </label>
+              ))}
+            </div>
+          </section>
         )}
 
         <div className={styles.calendar}>

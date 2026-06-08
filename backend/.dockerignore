@@ -5,10 +5,13 @@ __pycache__
 .Python
 env/
 venv/
+venv*/
 pip-log.txt
 pip-delete-this-directory.txt
 .env
 .venv
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
+tests/

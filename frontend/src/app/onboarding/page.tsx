@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { completeOnboarding } from "@/lib/api";
 import styles from "./page.module.css";
+import { getAuthToken } from "@/lib/auth";
 
 const STEPS = [
   {
@@ -100,7 +101,7 @@ export default function OnboardingPage() {
     }
     setLoading(true);
     try {
-      const token = localStorage.getItem("token");
+      const token = getAuthToken();
       if (!token) { router.push("/login"); return; }
       await completeOnboarding(token, {
         health_goal: answers.health_goal as string,

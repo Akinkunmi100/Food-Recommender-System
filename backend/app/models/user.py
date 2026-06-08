@@ -6,8 +6,7 @@ from sqlalchemy import (
     Column, String, Integer, Float, Boolean, DateTime,
     Enum as SAEnum
 )
-from sqlalchemy.dialects.postgresql import UUID, ARRAY, JSONB
-from pgvector.sqlalchemy import Vector
+from sqlalchemy.dialects.postgresql import UUID, ARRAY
 from sqlalchemy.orm import relationship
 
 from app.core.database import Base
@@ -28,10 +27,10 @@ class User(Base):
 
     # Preferences (set during onboarding)
     health_goal = Column(SAEnum(HealthGoal), nullable=True)
-    dietary_restrictions = Column(ARRAY(String), nullable=False, default=[])
-    preferred_regions = Column(ARRAY(String), nullable=False, default=[])
-    medical_conditions = Column(ARRAY(String), nullable=False, default=[])
-    allergens = Column(ARRAY(String), nullable=False, default=[])
+    dietary_restrictions = Column(ARRAY(String), nullable=False, default=list)
+    preferred_regions = Column(ARRAY(String), nullable=False, default=list)
+    medical_conditions = Column(ARRAY(String), nullable=False, default=list)
+    allergens = Column(ARRAY(String), nullable=False, default=list)
 
     # Personalization
     daily_calorie_target = Column(Integer, nullable=True, default=2000)
@@ -44,10 +43,17 @@ class User(Base):
     novelty_gradient = Column(
         SAEnum(NoveltyGradient), default=NoveltyGradient.BALANCED
     )
+    adventure_mode_until = Column(DateTime, nullable=True)
 
     # Auth
     is_active = Column(Boolean, default=True)
+    is_admin = Column(Boolean, default=False, nullable=False)
     is_premium = Column(Boolean, default=False)
+    subscription_plan = Column(String(20), default="free", nullable=False)
+    subscription_provider = Column(String(20), nullable=True)
+    subscription_reference = Column(String(255), nullable=True, index=True)
+    subscription_status = Column(String(30), default="inactive", nullable=False)
+    subscription_expires_at = Column(DateTime, nullable=True)
     email_verified = Column(Boolean, default=False)
     auth_provider = Column(String(50), nullable=True, default="email")  # email, google, apple
     supabase_uid = Column(String(255), nullable=True, unique=True)

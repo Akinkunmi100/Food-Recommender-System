@@ -1,53 +1,97 @@
-"""Email verification and sending service (Mock)."""
+"""Email verification delivery backed by Redis and Resend."""
 
 import logging
-import smtplib
-from email.message import EmailMessage
 import secrets
-from datetime import datetime, timedelta, timezone
+
+import httpx
+
+from app.core.config import settings
+from app.services.cache_service import get_redis
 
 logger = logging.getLogger(__name__)
-
-# In-memory store for verification tokens (mock for now, use Redis in production)
-_verification_tokens = {}
+TOKEN_TTL_SECONDS = 24 * 60 * 60
 
 
 async def send_verification_email(email: str) -> str:
-    """Generate a token and send a verification email."""
-    # Generate a random 64-character token
-    token = secrets.token_hex(32)
-    
-    # Store token with expiration (24 hours)
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
-    _verification_tokens[token] = {
-        "email": email,
-        "expires_at": expires_at
-    }
+    """Create a single-use token and deliver a verification email."""
+    redis = await get_redis()
+    if redis is None:
+        raise RuntimeError("Email verification storage is unavailable")
 
-    # Simulate sending email
-    link = f"http://localhost:3000/verify-email?token={token}"
-    logger.info("MOCK EMAIL SENT to %s: Please verify your email by clicking: %s", email, link)
-    
-    # In a real app, integrate SendGrid, Resend, or standard smtplib here
-    # msg = EmailMessage()
-    # msg.set_content(f"Click the link to verify: {link}")
-    # msg['Subject'] = 'Verify your NaijaFood AI account'
-    # msg['From'] = 'hello@naijafood.ai'
-    # msg['To'] = email
-    
+    token = secrets.token_urlsafe(32)
+    await redis.setex(f"email-verification:{token}", TOKEN_TTL_SECONDS, email)
+    link = f"{settings.FRONTEND_URL.rstrip('/')}/verify-email?token={token}"
+
+    await _deliver_email(
+        email,
+        "Verify your NaijaFood AI email",
+        (
+            "<p>Welcome to NaijaFood AI.</p>"
+            f"<p><a href=\"{link}\">Verify your email address</a></p>"
+            "<p>This link expires in 24 hours.</p>"
+        ),
+    )
     return token
 
 
 async def verify_email_token(token: str) -> str | None:
-    """Verify a token and return the associated email if valid."""
-    record = _verification_tokens.get(token)
-    if not record:
+    """Consume a verification token and return its email."""
+    redis = await get_redis()
+    if redis is None:
         return None
-    
-    if datetime.now(timezone.utc) > record["expires_at"]:
-        del _verification_tokens[token]
-        return None
-        
-    email = record["email"]
-    del _verification_tokens[token] # Single use
+    key = f"email-verification:{token}"
+    email = await redis.get(key)
+    if email:
+        await redis.delete(key)
     return email
+
+
+async def send_password_reset_email(email: str) -> str:
+    """Create and deliver a single-use password reset token."""
+    redis = await get_redis()
+    if redis is None:
+        raise RuntimeError("Password reset storage is unavailable")
+    token = secrets.token_urlsafe(32)
+    await redis.setex(f"password-reset:{token}", 60 * 60, email)
+    link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={token}"
+    await _deliver_email(
+        email,
+        "Reset your NaijaFood AI password",
+        (
+            f"<p><a href=\"{link}\">Reset your password</a></p>"
+            "<p>This link expires in one hour.</p>"
+        ),
+    )
+    return token
+
+
+async def consume_password_reset_token(token: str) -> str | None:
+    """Consume a password reset token and return its email."""
+    redis = await get_redis()
+    if redis is None:
+        return None
+    key = f"password-reset:{token}"
+    email = await redis.get(key)
+    if email:
+        await redis.delete(key)
+    return email
+
+
+async def _deliver_email(email: str, subject: str, html: str) -> None:
+    if not settings.RESEND_API_KEY:
+        if settings.is_production:
+            raise RuntimeError("Email delivery is not configured")
+        logger.warning("Email delivery is not configured; email was not sent")
+        return
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        response = await client.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
+            json={
+                "from": settings.EMAIL_FROM,
+                "to": [email],
+                "subject": subject,
+                "html": html,
+            },
+        )
+        response.raise_for_status()

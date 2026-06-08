@@ -16,11 +16,11 @@ export default function LoginScreen({ onLoginSuccess }: { onLoginSuccess: () => 
     setLoading(true);
     setError('');
     try {
-      const { access_token } = await login(email, password);
-      await setToken(access_token);
+      const { access_token, refresh_token } = await login(email, password);
+      await setToken(access_token, refresh_token);
       onLoginSuccess();
-    } catch (e: any) {
-      setError(e.message || 'Login failed');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Login failed');
     } finally {
       setLoading(false);
     }

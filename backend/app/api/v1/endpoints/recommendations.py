@@ -9,6 +9,7 @@ from app.core.deps import get_current_user
 from app.models.user import User
 from app.schemas.schemas import RecommendationResponse
 from app.services.recommendation_engine import get_recommendations
+from app.services.cache_service import TTL_RECS, cache_get, cache_set, recs_key
 
 router = APIRouter()
 
@@ -33,6 +34,17 @@ async def get_daily_recommendations(
     5. Collaborative filtering (Phase 3)
     6. Trend weighting
     """
-    return await get_recommendations(
+    cache_key = recs_key(str(current_user.id), meal_slot or "any", limit)
+    cached = await cache_get(cache_key)
+    if cached is not None:
+        return [RecommendationResponse.model_validate(item) for item in cached]
+
+    recommendations = await get_recommendations(
         db=db, user=current_user, meal_slot=meal_slot, limit=limit
     )
+    await cache_set(
+        cache_key,
+        [item.model_dump(mode="json") for item in recommendations],
+        TTL_RECS,
+    )
+    return recommendations
